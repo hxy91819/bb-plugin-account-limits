@@ -1,7 +1,6 @@
 import { isNativeCodexProfile } from "./codex-profile-pool.js";
-import { normalizeCliproxyWindow } from "./pool.js";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { accountLimitsPanelSnapshotSchema, type AccountLimitsPanelReadInput, type AccountLimitsPanelSnapshot, type QuotaAccount } from "./contract.js";
+import { accountLimitsPanelSnapshotSchema, type AccountLimitsPanelReadInput, type AccountLimitsReadInput, type AccountLimitsPanelSnapshot, type QuotaAccount } from "./contract.js";
 
 type UsageResponse = Awaited<ReturnType<BbPluginApi["sdk"]["system"]["usageLimits"]>>;
 type PanelProvider = AccountLimitsPanelSnapshot["machines"][number]["providers"][number];
@@ -16,12 +15,17 @@ function toProvider(id: string, displayName: string, usage: UsageResponse[string
   const label = ("accountEmail" in usage && typeof usage.accountEmail === "string" && usage.accountEmail) || displayName;
   const accountKey = "accountKey" in usage && typeof usage.accountKey === "string" && usage.accountKey.trim() ? usage.accountKey : null;
   const normalized: QuotaAccount["usage"] = usage.status === "ok"
-    ? { status: "ok", planLabel: usage.planLabel, windows: usage.windows.map((window, index) => ({
-        id: JSON.stringify([window.kind ?? (isNativeCodexProfile(id) ? normalizeCliproxyWindow(window.label).kind : "custom"), window.id ?? (isNativeCodexProfile(id) ? normalizeCliproxyWindow(window.label).id : index), window.model ?? null]),
+    ? { status: "ok", planLabel: usage.planLabel, windows: usage.windows.map((window, index) => {
+      const sourceWindowId = typeof window.id === "string" && window.id.length > 0 ? window.id
+        : typeof window.id === "number" && Number.isFinite(window.id) ? window.id : null;
+      return {
+        id: JSON.stringify([window.kind ?? "custom", window.id ?? index, window.model ?? null]),
+        ...(isNativeCodexProfile(id) && sourceWindowId !== null ? { sourceWindowId } : {}),
         label: typeof window.model === "string" && !window.label.includes(window.model) ? `${window.label} · ${window.model}` : window.label,
         usedPercent: Math.max(0, Math.min(100, window.usedPercent)),
         resetsAt: window.resetsAt && Number.isFinite(Date.parse(window.resetsAt)) ? new Date(window.resetsAt).toISOString() : null,
-      })) }
+      };
+    }) }
     : usage.status === "error" ? { status: "error", message: usage.message || "读取 BB 账户额度失败。" } : { status: usage.status };
   // These built-in maintenance handlers fetch quota upstream on every request.
   // The completion of a successful collection is a valid local observation time.
@@ -37,9 +41,10 @@ function toProvider(id: string, displayName: string, usage: UsageResponse[string
 /** Reuses BB's provider maintenance API; credentials and provider discovery remain owned by BB. */
 export function createNativeProviderPanelReader(deps: NativeProviderPanelDependencies) {
   const previous = new Map<string, Map<string, PanelProvider>>();
-  return async (input: AccountLimitsPanelReadInput): Promise<AccountLimitsPanelSnapshot> => {
+  return async (input: AccountLimitsPanelReadInput & Pick<AccountLimitsReadInput, "hostId">): Promise<AccountLimitsPanelSnapshot> => {
     const machines = [];
     for (const host of await deps.listHosts()) {
+      if (input.hostId && input.hostId !== host.id) continue;
       const cached = previous.get(host.id) ?? new Map<string, PanelProvider>();
       if (host.status !== "connected") {
         if (cached.size) machines.push({ id: `bb:${host.id}`, source: "bb-providers" as const, displayName: host.name,

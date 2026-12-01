@@ -1,7 +1,39 @@
+import { normalizeCliproxyWindow } from "./pool.js";
 import type { AccountLimitsPanelSnapshot, QuotaAccount } from "./contract.js";
 
 export function isNativeCodexProfile(id: string) {
   return id === "codex" || id.startsWith("codex-");
+}
+
+type AccountWindow = Extract<QuotaAccount["usage"], { status: "ok" }>["windows"][number];
+
+function nativeWindowIdentity(window: AccountWindow) {
+  try {
+    const value: unknown = JSON.parse(window.id ?? "null");
+    if (Array.isArray(value) && value.length === 3) {
+      const [kind, sourceId, model]: unknown[] = value;
+      if (typeof kind === "string" && (typeof sourceId === "string" || typeof sourceId === "number")
+        && (model === null || typeof model === "string")) {
+        return { sourceId: window.sourceWindowId ?? (typeof sourceId === "string" ? sourceId : null), model, kind: kind === "custom" ? null : kind };
+      }
+    }
+  } catch {}
+  return { sourceId: window.sourceWindowId ?? window.id ?? null, model: null, kind: null };
+}
+
+function pooledWindows(windows: readonly AccountWindow[]): AccountWindow[] {
+  const occurrences = new Map<string, number>();
+  return windows.map(window => {
+    const normalized = normalizeCliproxyWindow(window.label);
+    const native = nativeWindowIdentity(window);
+    const kind = native.kind ?? normalized.kind;
+    const semantic = JSON.stringify([kind, normalized.id, native.model]);
+    const occurrence = occurrences.get(semantic) ?? 0;
+    occurrences.set(semantic, occurrence + 1);
+    const id = native.sourceId !== null ? JSON.stringify(["codex-source", kind, native.sourceId, native.model])
+      : JSON.stringify(["codex-window", kind, normalized.id, native.model, occurrence]);
+    return { ...window, id };
+  });
 }
 
 export function groupNativeCodexProfiles(snapshot: AccountLimitsPanelSnapshot): AccountLimitsPanelSnapshot {
@@ -26,7 +58,8 @@ export function groupNativeCodexProfiles(snapshot: AccountLimitsPanelSnapshot): 
       }
     }
     const accounts = [...accountsByIdentity.entries()].map(([identity, entry]) => ({ ...entry.account,
-      key: JSON.stringify(["codex", identity]), label: [...entry.labels].join(" / ") }));
+      key: JSON.stringify(["codex", identity]), label: [...entry.labels].join(" / "),
+      usage: entry.account.usage.status === "ok" ? { ...entry.account.usage, windows: pooledWindows(entry.account.usage.windows) } : entry.account.usage }));
     const timestamps = accounts.flatMap(account => account.updatedAt ? [account.updatedAt] : []);
     const pool: typeof profiles[number] = { id: "codex:profiles", displayName: "Codex 资源池", accounts,
       updatedAt: timestamps.length === accounts.length ? timestamps.sort()[0]! : null,

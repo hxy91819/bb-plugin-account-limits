@@ -1,12 +1,12 @@
 import { groupNativeCodexProfiles } from "./codex-profile-pool.js";
-import { accountLimitsPanelSnapshotSchema, type AccountLimitsPanelReadInput, type AccountLimitsPanelSnapshot, type AccountLimitsReadInput, type QuotaSourceId } from "./contract.js";
+import { accountLimitsPanelSnapshotSchema, type AccountLimitsPanelSnapshot, type AccountLimitsReadInput, type QuotaSourceId } from "./contract.js";
 
 /** Each adapter owns discovery, authentication and caching; the dashboard owns presentation. */
 export interface QuotaSource {
   id: QuotaSourceId;
   displayName: string;
   available?(): Promise<boolean>;
-  read(input: AccountLimitsPanelReadInput): Promise<AccountLimitsPanelSnapshot>;
+  read(input: Omit<AccountLimitsReadInput, "source" | "poolCodexProfiles">): Promise<AccountLimitsPanelSnapshot>;
 }
 
 export function createQuotaReader(sources: readonly QuotaSource[]) {

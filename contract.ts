@@ -22,6 +22,7 @@ const quotaUsageSchema = z.discriminatedUnion("status", [
 ]);
 
 const accountQuotaWindowSchema = z.object({
+  sourceWindowId: z.union([z.string().min(1), z.number().finite()]).optional(),
   // 外部来源提供的窗口身份，避免同名模型窗口在池聚合时混合。
   id: z.string().min(1).optional(),
   label: z.string().min(1),
@@ -103,7 +104,8 @@ export type AccountLimitsPanelReadInput = z.infer<typeof accountLimitsPanelReadI
 export const accountLimitsReadInputSchema = accountLimitsPanelReadInputSchema.extend({
   source: quotaSourceIdSchema.optional(),
   poolCodexProfiles: z.boolean().optional(),
-});
+  hostId: z.string().min(1).optional(),
+}).refine(input => !input.hostId || input.source === "bb-providers", "hostId scopes only BB native providers");
 export type AccountLimitsReadInput = z.infer<typeof accountLimitsReadInputSchema>;
 
 export const accountLimitsPanelRpcContract = defineRpcContract({

@@ -61,3 +61,5 @@ CLI Proxy 的 Claude 同时读取官方套餐资料和额度，按 Pro、Max 5x�
 账号池有可用 Codex 额度时，精简面板、详情页和额度提醒优先使用账号池，隐藏原生 Codex 重复项；池不可用时回退到原生账户。Cursor SDK 等其他服务仍同时展示。此规则不改变 provider 开关、路由或原始观测。
 
 CLI：`bb account-limits --pool-codex-profiles`；RPC：`readAccountLimits({ poolCodexProfiles: true })`。省略选项时，仍返回原来的各 profile 数据和 ID。
+
+刷新单个 Codex 池只读取当前机器。原始窗口 ID 保持不变，池视图会按窗口含义匹配，并保留同名的独立额度窗口。

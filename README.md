@@ -125,6 +125,8 @@ When the pool has usable Codex quota, both panels and reminders prefer it over n
 
 ### Codex profile quota pools
 
-The dashboard and compact panel pool verified native Codex profiles automatically. Refreshing their pool refreshes the underlying profiles. A healthy Account Pooler observation supersedes only a native account with the same provider-issued identity; other profiles remain visible.
+The dashboard and compact panel pool verified native Codex profiles automatically. Refreshing their pool refreshes the underlying profiles on that machine only. A healthy Account Pooler observation supersedes only a native account with the same provider-issued identity; other profiles remain visible.
 
 Read the same grouped native profiles through the CLI with `bb account-limits --pool-codex-profiles` (optionally `--host <id>`), or call `readAccountLimits` with `{ "poolCodexProfiles": true }`. Omitting the option preserves the original per-provider snapshot and IDs. Account identities are opaque issuer identifiers, never email-derived.
+
+For a scoped RPC refresh use `{ "source": "bb-providers", "hostId": "<host-id>", "providerIds": ["codex:profiles"], "force": true, "poolCodexProfiles": true }`. Raw window IDs remain unchanged; only pool views normalize window meaning while retaining independent same-name windows.

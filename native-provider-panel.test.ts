@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createNativeProviderPanelReader } from "./native-provider-panel.js";
+import { groupNativeCodexProfiles } from "./codex-profile-pool.js";
+import { aggregateCliproxyPool } from "./pool.js";
 
 const hosts = [{ id: "local", name: "Local", status: "connected" }, { id: "remote", name: "Remote", status: "connected" }];
 const providers = [{ id: "codex", displayName: "Codex" }, { id: "claude-code", displayName: "Claude" }];
@@ -139,14 +141,40 @@ test("verified native collectors restore weekly pacing and cached failures keep 
   assert.equal(buildWeeklyPace(cached.machines[0]!.providers[0]!.accounts, account.usage.windows[0]!.id!, now).level, "unknown");
 });
 
-test("native Codex issuer identities and quota windows survive changing window order across profiles", async () => {
-  const reader = createNativeProviderPanelReader({ listHosts: async () => [hosts[0]!],
-    listProviders: async () => [{ id: "codex", displayName: "Codex" }, { id: "codex-l", displayName: "L" }],
-    readUsage: async ({ providerId }) => ({ [providerId]: { ...ok, accountKey: `openai:chatgpt:${providerId}`, windows: providerId === "codex" ? ok.windows : [{ label: "5-hour limit", usedPercent: 12, resetsAt: null }, ...ok.windows] } }),
+test("native raw window IDs stay unchanged while pooled same-name windows remain independent", async () => {
+  for (const explicitIds of [false, true]) {
+    const reader = createNativeProviderPanelReader({ listHosts: async () => [hosts[0]!],
+      listProviders: async () => [{ id: "codex", displayName: "Codex" }, { id: "codex-l", displayName: "L" }],
+      readUsage: async ({ providerId }) => {
+        const primary = { label: "Weekly limit", kind: "weekly", usedPercent: providerId === "codex" ? 10 : 20, resetsAt: null, ...(explicitIds ? { id: 7 } : {}) };
+        const secondary = { ...primary, usedPercent: providerId === "codex" ? 90 : 80, ...(explicitIds ? { id: 9 } : {}) };
+        return { [providerId]: { ...ok, accountKey: `openai:chatgpt:${providerId}`, windows: providerId === "codex" ? [primary, secondary]
+          : [{ label: "5-hour limit", kind: "five-hour", usedPercent: 12, resetsAt: null }, ...(explicitIds ? [secondary, primary] : [primary, secondary])] } };
+      },
+    });
+    const raw = await reader({});
+    const main = raw.machines[0]!.providers[0]!;
+    assert.equal(main.accounts[0]!.accountKey, "openai:chatgpt:codex");
+    if (main.accounts[0]!.usage.status !== "ok") throw new Error("Expected quota");
+    assert.deepEqual(main.accounts[0]!.usage.windows.map(window => window.id), explicitIds
+      ? ['["weekly",7,null]', '["weekly",9,null]'] : ['["weekly",0,null]', '["weekly",1,null]']);
+    const pooled = groupNativeCodexProfiles(raw).machines[0]!.providers[0]!;
+    const result = aggregateCliproxyPool(pooled.accounts);
+    if (result.status !== "ok") throw new Error("Expected pool");
+    assert.deepEqual(result.windows.filter(window => window.kind === "weekly").map(window => window.usedPercent), [15, 85]);
+  }
+});
+
+test("refreshing one native Codex pool never queries another host even when profile IDs overlap", async () => {
+  const calls: string[] = [];
+  const reader = createNativeProviderPanelReader({
+    listHosts: async () => [{ id: "a", name: "A", status: "connected" }, { id: "b", name: "B", status: "connected" }],
+    listProviders: async hostId => [{ id: "codex", displayName: "Codex" }, { id: hostId === "a" ? "codex-l" : "codex-work", displayName: "Second" }],
+    readUsage: async ({ hostId, providerId }) => { calls.push(`${hostId}:${providerId}`); return { [providerId]: ok }; },
   });
-  const snapshot = await reader({});
-  const [main, l] = snapshot.machines[0]!.providers;
-  assert.equal(main!.accounts[0]!.accountKey, "openai:chatgpt:codex");
-  if (main!.accounts[0]!.usage.status !== "ok" || l!.accounts[0]!.usage.status !== "ok") throw new Error("Expected quotas");
-  assert.equal(main!.accounts[0]!.usage.windows[0]!.id, l!.accounts[0]!.usage.windows[1]!.id);
+  await reader({});
+  calls.length = 0;
+  const result = await reader({ hostId: "a", providerIds: ["codex:profiles"], force: true });
+  assert.deepEqual(calls, ["a:codex", "a:codex-l"]);
+  assert.deepEqual(result.machines.map(machine => machine.id), ["bb:a"]);
 });

@@ -450,7 +450,7 @@ function AccountLimitsPanel({ store }: { store: QuotaUiStore }) {
   const { values: displaySettings } = useSettings();
   const snapshot = visibleQuota(rawSnapshot, hideFailures, displaySettings?.hideFreeAccounts === true);
   const load = (force = false) => refresh(force ? { force: true } : {});
-  const refreshProvider = (providerId: string, source: QuotaSourceId) => refresh(quotaProviderRefreshInput(rawSnapshot, providerId, source));
+  const refreshProvider = (providerId: string, source: QuotaSourceId, machineId: string) => refresh(quotaProviderRefreshInput(providerId, source, machineId));
 
   const sourceGroups = (["bb-providers", "account-pool", "cliproxy"] as const).map(source => ({ source,
     machines: snapshot?.machines.filter(machine => (machine.source ?? "cliproxy") === source) ?? [],
@@ -509,7 +509,7 @@ function AccountLimitsPanel({ store }: { store: QuotaUiStore }) {
             </div>
             <div className="limits-provider-actions">
               <span className="limits-updated">{updatedLabel(provider.updatedAt)}</span>
-              <button type="button" aria-label={`刷新 ${machine.source === "account-pool" ? "Account Pooler " : ""}${provider.displayName} 额度`} title="刷新此服务" className="limits-button limits-refresh" onClick={() => void refreshProvider(provider.id, machine.source ?? "cliproxy")} disabled={loading}>
+              <button type="button" aria-label={`刷新 ${machine.source === "account-pool" ? "Account Pooler " : ""}${provider.displayName} 额度`} title="刷新此服务" className="limits-button limits-refresh" onClick={() => void refreshProvider(provider.id, machine.source ?? "cliproxy", machine.id)} disabled={loading}>
                 <PanelIcon name="refresh" spinning={loading} />
               </button>
             </div>

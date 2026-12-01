@@ -20,11 +20,9 @@ function preferCodexPool(snapshot: AccountLimitsPanelSnapshot): AccountLimitsPan
 }
 
 
-export function quotaProviderRefreshInput(snapshot: AccountLimitsPanelSnapshot | null, providerId: string, source: NonNullable<AccountLimitsReadInput["source"]>): AccountLimitsReadInput {
-  const providerIds = source === "bb-providers" && providerId === "codex:profiles"
-    ? [...new Set(snapshot?.machines.filter(machine => machine.source === source).flatMap(machine => machine.providers
-      .filter(provider => isNativeCodexProfile(provider.id)).map(provider => provider.id)) ?? [])] : [providerId];
-  return { source, ...(providerIds.length ? { providerIds } : {}), force: true };
+export function quotaProviderRefreshInput(providerId: string, source: NonNullable<AccountLimitsReadInput["source"]>, machineId: string): AccountLimitsReadInput {
+  return { source, providerIds: [providerId], force: true,
+    ...(source === "bb-providers" ? { hostId: machineId.startsWith("bb:") ? machineId.slice(3) : machineId } : {}) };
 }
 
 /** Filtering is presentation-only: failed records remain in the underlying snapshot. */
@@ -89,9 +87,20 @@ export function createQuotaUiStore() {
         try {
           const result = await read(input);
           if (current !== generation) return;
-          const snapshot = input.source && state.snapshot
-            ? { machines: [...state.snapshot.machines.filter(machine => (machine.source ?? "cliproxy") !== input.source), ...result.machines] }
-            : result;
+          let snapshot = result;
+          if (input.source && state.snapshot) {
+            const replacements = new Map(result.machines.map(machine => [machine.id, machine]));
+            const machines = state.snapshot.machines.flatMap(machine => {
+              if ((machine.source ?? "cliproxy") !== input.source) return [machine];
+              const replacement = replacements.get(machine.id);
+              if (replacement) {
+                replacements.delete(machine.id);
+                return [replacement];
+              }
+              return input.hostId && machine.id !== `bb:${input.hostId}` ? [machine] : [];
+            });
+            snapshot = { machines: [...machines, ...replacements.values()] };
+          }
           publish({ snapshot, error: null, loading: true });
         } catch (reason) {
           if (current === generation) publish({ ...state, error: reason instanceof Error ? reason.message : "读取账户额度失败。请稍后重试。" });

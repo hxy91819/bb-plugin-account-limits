@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAccountLimitsReader, createAccountPoolPanelReader } from "./account-pool-panel.js";
 import { aggregateCliproxyPool } from "./pool.js";
+import { createNativeProviderPanelReader } from "./native-provider-panel.js";
+import { visibleQuota } from "./quota-presentation.js";
 import type { UsageMeasurement, UsageResourceList } from "./usage-source-contract.js";
 
 const observedAt = Date.parse("2026-10-05T10:00:00Z");
@@ -143,4 +145,21 @@ test("统一读取隔离来源故障，定向刷新只调用指定来源", async
   const refreshed = await reader({ source: "account-pool", force: true, providerIds: ["account-pool:codex"] });
   assert.deepEqual(calls, ["pool"]);
   assert.equal(refreshed.machines.length, 1);
+});
+
+test("Account Pooler issuer identities flow through resource measurements into native account precedence", async () => {
+  const poolReader = createAccountPoolPanelReader({
+    listResources: async () => ({ resources: [resource("shared")] }),
+    getResource: async () => ({ ...measurement(40), accountKey: "issuer:shared" }),
+  });
+  const nativeReader = createNativeProviderPanelReader({
+    listHosts: async () => [{ id: "local", name: "Local", status: "connected" }],
+    listProviders: async () => [{ id: "codex", displayName: "Codex" }, { id: "codex-l", displayName: "L" }],
+    readUsage: async ({ providerId }) => ({ [providerId]: { status: "ok", accountKey: providerId === "codex" ? "issuer:shared" : "issuer:independent", accountEmail: "same@example.test", planLabel: "Pro", windows: [{ label: "Weekly limit", usedPercent: 50, resetsAt: null }] } }),
+  });
+  const pool = await poolReader({});
+  assert.equal(pool.machines[0]!.providers[0]!.accounts[0]!.accountKey, "issuer:shared");
+  const native = await nativeReader({});
+  const visible = visibleQuota({ machines: [...native.machines, ...pool.machines] }, false)!;
+  assert.deepEqual(visible.machines[0]!.providers.map(provider => provider.id), ["codex-l"]);
 });

@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom";
 import { act, useLayoutEffect, useState } from "react";
 import { within } from "@testing-library/react";
 import { installTestPluginRuntime, loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
-import type { AccountLimitsPanelSnapshot } from "./contract.js";
+import { accountLimitsReadInputSchema, type AccountLimitsPanelSnapshot } from "./contract.js";
 import { normalizeAntigravityUsage } from "./usage.js";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" });
@@ -630,17 +630,20 @@ test("BB native accounts render without optional sources and targeted refresh pr
   const second = structuredClone(native.providers[0]!); second.id = "codex-l"; second.displayName = "Codex L";
   second.accounts[0]!.key = "codex-l"; second.accounts[0]!.accountKey = "issuer:l";
   native.providers.push(second);
+  const remote = structuredClone(native); remote.id = "bb:remote"; remote.displayName = "Remote";
+  remote.providers[1]!.id = "codex-work";
   const pool: AccountLimitsPanelSnapshot["machines"][number] = { id: "pool", source: "account-pool", displayName: "Pool", status: "connected", error: null, providers: [] };
-  const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc: { readAccountLimits: (raw: unknown) => ({ machines: (raw as { source?: string }).source ? [native] : [native, pool] }) } });
+  const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc: { readAccountLimits: (raw: unknown) => ({ machines: accountLimitsReadInputSchema.parse(raw).hostId ? [native] : [native, remote, pool] }) } });
   t.after(() => { slot.lifecycle.unmount(); resetLegacyPreferences(); });
   await slot.findByLabelText("BB 已有账户 来源");
   assert.ok(slot.getAllByText(/demo@example.test/u).length);
   assert.ok(slot.getAllByRole("progressbar").length > 0);
-  assert.equal(slot.container.querySelectorAll(".limits-provider").length, 1);
-  await act(async () => { slot.getByRole("button", { name: "刷新 Codex 资源池 额度" }).click(); });
+  assert.equal(slot.container.querySelectorAll(".limits-provider").length, 2);
+  await act(async () => { slot.getAllByRole("button", { name: "刷新 Codex 资源池 额度" })[0]!.click(); });
   assert.ok(slot.getByLabelText("BB 已有账户 来源"));
   assert.ok(slot.getByLabelText("BB Account Pooler 来源"));
-  assert.deepEqual(slot.inspection.rpcCalls.at(-1)?.input, { source: "bb-providers", providerIds: ["codex", "codex-l"], force: true });
+  assert.equal(slot.container.querySelectorAll(".limits-provider").length, 2);
+  assert.deepEqual(slot.inspection.rpcCalls.at(-1)?.input, { source: "bb-providers", providerIds: ["codex:profiles"], hostId: "local", force: true });
 });
 
 test("failed accounts are hidden by default, can be restored, and the preference survives remount", async t => {
