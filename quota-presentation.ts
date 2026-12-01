@@ -1,26 +1,36 @@
+import { groupNativeCodexProfiles, isNativeCodexProfile } from "./codex-profile-pool.js";
 import type { AccountLimitsPanelSnapshot, AccountLimitsReadInput, QuotaAccount } from "./contract.js";
 import { aggregateCliproxyPool, groupAccountPools, groupProviderAccountTypes, normalizeCliproxyWindow, verifiedAccountPlan, type PoolWindow } from "./pool.js";
 import { buildWeeklyPace, isWeeklyBudget, type WeeklyPace } from "./weekly-pace.js";
 
 /** Pool precedence affects presentation and reminders only; raw observations stay intact. */
+
 function preferCodexPool(snapshot: AccountLimitsPanelSnapshot): AccountLimitsPanelSnapshot {
-  const hasPoolQuota = snapshot.machines.some(machine => machine.source === "account-pool"
-    && machine.status === "connected" && !machine.error && machine.providers.some(provider =>
-      provider.id === "account-pool:codex" && provider.usage.status === "ok"
-      && (provider.accounts.length ? provider.accounts.some(account => account.usage.status === "ok" && account.usage.windows.length > 0)
-        : provider.usage.windows.length > 0)));
-  if (!hasPoolQuota) return snapshot;
+  const identities = new Set(snapshot.machines.flatMap(machine => machine.source === "account-pool"
+    && machine.status === "connected" && !machine.error ? machine.providers.flatMap(provider =>
+      provider.id === "account-pool:codex" && provider.usage.status === "ok" ? provider.accounts.flatMap(account =>
+        account.accountKey && account.usage.status === "ok" && account.usage.windows.length ? [account.accountKey] : []) : []) : []));
+  if (!identities.size) return snapshot;
   return { machines: snapshot.machines.flatMap(machine => {
     if (machine.source !== "bb-providers") return [machine];
-    const providers = machine.providers.filter(provider => provider.id !== "codex" && !provider.id.startsWith("codex-"));
+    const providers = machine.providers.filter(provider => !isNativeCodexProfile(provider.id)
+      || !provider.accounts.length || provider.accounts.some(account => !account.accountKey || !identities.has(account.accountKey)));
     return providers.length ? [{ ...machine, providers }] : [];
   }) };
+}
+
+
+export function quotaProviderRefreshInput(snapshot: AccountLimitsPanelSnapshot | null, providerId: string, source: NonNullable<AccountLimitsReadInput["source"]>): AccountLimitsReadInput {
+  const providerIds = source === "bb-providers" && providerId === "codex:profiles"
+    ? [...new Set(snapshot?.machines.filter(machine => machine.source === source).flatMap(machine => machine.providers
+      .filter(provider => isNativeCodexProfile(provider.id)).map(provider => provider.id)) ?? [])] : [providerId];
+  return { source, ...(providerIds.length ? { providerIds } : {}), force: true };
 }
 
 /** Filtering is presentation-only: failed records remain in the underlying snapshot. */
 export function visibleQuota(snapshot: AccountLimitsPanelSnapshot | null, hideFailures: boolean, hideFreeAccounts = false): AccountLimitsPanelSnapshot | null {
   if (!snapshot) return snapshot;
-  const preferred = preferCodexPool(hideFreeAccounts ? withoutFreeAccounts(snapshot) : snapshot);
+  const preferred = groupNativeCodexProfiles(preferCodexPool(hideFreeAccounts ? withoutFreeAccounts(snapshot) : snapshot));
   if (!hideFailures) return preferred;
   return { machines: preferred.machines.flatMap(machine => {
     if (machine.status !== "connected") return [];
@@ -118,7 +128,7 @@ export function providerAccounts(provider: AccountLimitsPanelSnapshot["machines"
 export interface QuotaAlert { key: string; level: number; title: string; resetsAt: number | null; }
 export function quotaAlerts(snapshot: AccountLimitsPanelSnapshot): QuotaAlert[] {
   const now = Date.now();
-  return preferCodexPool(snapshot).machines.flatMap(machine => machine.status !== "connected" || machine.error ? [] : machine.providers.flatMap(provider => {
+  return groupNativeCodexProfiles(preferCodexPool(snapshot)).machines.flatMap(machine => machine.status !== "connected" || machine.error ? [] : machine.providers.flatMap(provider => {
     const accounts = providerAccounts(provider);
     // Failed reads lose their tier in the normalized DTO. They may belong to any
     // current cohort, so do not let regrouping manufacture a smaller full pool.
@@ -334,7 +344,7 @@ export function compactPoolSummaries(provider: AccountLimitsPanelSnapshot["machi
 
 /** One selector per Codex source; tiers remain independent metrics within it. */
 export function isCodexQuotaProvider(id: string): boolean {
-  return id === "codex" || id.startsWith("codex-") || id === "cliproxy-codex" || id === "account-pool:codex";
+  return id === "codex" || id === "codex:profiles" || id.startsWith("codex-") || id === "cliproxy-codex" || id === "account-pool:codex";
 }
 export function compactServiceTypes(provider: AccountLimitsPanelSnapshot["machines"][number]["providers"][number]) {
   return isCodexQuotaProvider(provider.id)

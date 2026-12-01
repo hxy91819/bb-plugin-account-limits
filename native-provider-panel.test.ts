@@ -138,3 +138,15 @@ test("verified native collectors restore weekly pacing and cached failures keep 
   assert.equal(cached.machines[0]!.providers[0]!.updatedAt, codex!.updatedAt);
   assert.equal(buildWeeklyPace(cached.machines[0]!.providers[0]!.accounts, account.usage.windows[0]!.id!, now).level, "unknown");
 });
+
+test("native Codex issuer identities and quota windows survive changing window order across profiles", async () => {
+  const reader = createNativeProviderPanelReader({ listHosts: async () => [hosts[0]!],
+    listProviders: async () => [{ id: "codex", displayName: "Codex" }, { id: "codex-l", displayName: "L" }],
+    readUsage: async ({ providerId }) => ({ [providerId]: { ...ok, accountKey: `openai:chatgpt:${providerId}`, windows: providerId === "codex" ? ok.windows : [{ label: "5-hour limit", usedPercent: 12, resetsAt: null }, ...ok.windows] } }),
+  });
+  const snapshot = await reader({});
+  const [main, l] = snapshot.machines[0]!.providers;
+  assert.equal(main!.accounts[0]!.accountKey, "openai:chatgpt:codex");
+  if (main!.accounts[0]!.usage.status !== "ok" || l!.accounts[0]!.usage.status !== "ok") throw new Error("Expected quotas");
+  assert.equal(main!.accounts[0]!.usage.windows[0]!.id, l!.accounts[0]!.usage.windows[1]!.id);
+});

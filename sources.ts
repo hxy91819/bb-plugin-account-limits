@@ -1,3 +1,4 @@
+import { groupNativeCodexProfiles } from "./codex-profile-pool.js";
 import { accountLimitsPanelSnapshotSchema, type AccountLimitsPanelReadInput, type AccountLimitsPanelSnapshot, type AccountLimitsReadInput, type QuotaSourceId } from "./contract.js";
 
 /** Each adapter owns discovery, authentication and caching; the dashboard owns presentation. */
@@ -9,7 +10,7 @@ export interface QuotaSource {
 }
 
 export function createQuotaReader(sources: readonly QuotaSource[]) {
-  return async ({ source, ...input }: AccountLimitsReadInput): Promise<AccountLimitsPanelSnapshot> => {
+  return async ({ source, poolCodexProfiles = false, ...input }: AccountLimitsReadInput): Promise<AccountLimitsPanelSnapshot> => {
     const selected = sources.filter(adapter => !source || adapter.id === source);
     const results = await Promise.all(selected.map(async adapter => {
       try {
@@ -21,6 +22,7 @@ export function createQuotaReader(sources: readonly QuotaSource[]) {
           status: "error" as const, providers: [], error: "读取此来源的额度失败，请重试。" }];
       }
     }));
-    return accountLimitsPanelSnapshotSchema.parse({ machines: results.flat() });
+    const snapshot = accountLimitsPanelSnapshotSchema.parse({ machines: results.flat() });
+    return poolCodexProfiles ? groupNativeCodexProfiles(snapshot) : snapshot;
   };
 }

@@ -9,6 +9,7 @@ A quota dashboard for [BB](https://getbb.app). See subscription windows, account
 ## What it does
 
 - Reads existing BB providers (including named Codex homes and supported ACP providers) through BB's public provider maintenance API, on each connected machine.
+- Combines verified Codex profiles on the same machine into one quota pool. Provider-issued account identities deduplicate aliases; the newest observation wins and account details retain profile labels. Unknown identities and unavailable profiles remain separate. Pools, sources and subscription tiers keep independent boundaries.
 - Reads Claude and Codex accounts from **BB Account Pooler** through its public usage API.
 - Optionally reads **CLI Proxy** OAuth accounts: Claude, Codex, Grok, Antigravity and Kimi. Other providers can expose verified cached quota signals.
 - Gives each source a collapsible section; folding, account/pool view and remaining/used mode persist in the browser.
@@ -121,3 +122,9 @@ The project is extracted from the owner's earlier account-limits tool. The same 
 MIT licensed; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 When the pool has usable Codex quota, both panels and reminders prefer it over native Codex entries. Native Codex remains a fallback if the pool fails. Other services, including Cursor SDK, remain visible. Provider enablement, routing and raw observations are unchanged.
+
+### Codex profile quota pools
+
+The dashboard and compact panel pool verified native Codex profiles automatically. Refreshing their pool refreshes the underlying profiles. A healthy Account Pooler observation supersedes only a native account with the same provider-issued identity; other profiles remain visible.
+
+Read the same grouped native profiles through the CLI with `bb account-limits --pool-codex-profiles` (optionally `--host <id>`), or call `readAccountLimits` with `{ "poolCodexProfiles": true }`. Omitting the option preserves the original per-provider snapshot and IDs. Account identities are opaque issuer identifiers, never email-derived.

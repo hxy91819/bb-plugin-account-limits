@@ -273,16 +273,18 @@ export default function accountLimitsPlugin(bb: BbPluginApi) {
   bb.cli.register({
     name: "account-limits",
     summary: "Read configured quota sources",
-    commands: [{ name: "show", summary: "Read account limits", usage: "bb account-limits [--host <id>]" }],
+    commands: [{ name: "show", summary: "Read account limits", usage: "bb account-limits [--host <id>] [--pool-codex-profiles]" }],
     async run(argv) {
-      if (argv.includes("--help")) return { exitCode: 0, stdout: "Usage: bb account-limits [--host <id>]\n" };
-      if (argv.length !== 0 && !(argv.length === 2 && argv[0] === "--host")) {
-        return { exitCode: 2, stderr: "Usage: bb account-limits [--host <id>]\n" };
+      if (argv.includes("--help")) return { exitCode: 0, stdout: "Usage: bb account-limits [--host <id>] [--pool-codex-profiles]\n" };
+      const poolCodexProfiles = argv.includes("--pool-codex-profiles");
+      const args = argv.filter(value => value !== "--pool-codex-profiles");
+      if (args.length !== 0 && !(args.length === 2 && args[0] === "--host")) {
+        return { exitCode: 2, stderr: "Usage: bb account-limits [--host <id>] [--pool-codex-profiles]\n" };
       }
-      const snapshot = await readAccountLimits({});
-      const cliproxy = { machines: snapshot.machines.filter(machine => machine.source === "cliproxy" && (argv.length === 0 || machine.id === argv[1])) };
+      const snapshot = await readAccountLimits({ poolCodexProfiles });
+      const cliproxy = { machines: snapshot.machines.filter(machine => machine.source === "cliproxy" && (args.length === 0 || machine.id === args[1])) };
       const accountPool = { machines: snapshot.machines.filter(machine => machine.source === "account-pool") };
-      return { exitCode: 0, stdout: JSON.stringify({ cliproxy, accountPool, bbProviders: { machines: snapshot.machines.filter(machine => machine.source === "bb-providers" && (argv.length === 0 || machine.id === `bb:${argv[1]}`)) } }, null, 2) + "\n" };
+      return { exitCode: 0, stdout: JSON.stringify({ cliproxy, accountPool, bbProviders: { machines: snapshot.machines.filter(machine => machine.source === "bb-providers" && (args.length === 0 || machine.id === `bb:${args[1]}`)) } }, null, 2) + "\n" };
     },
   });
 }

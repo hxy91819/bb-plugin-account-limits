@@ -1,5 +1,7 @@
 # Changelog
 
+- Pool verified native Codex profiles per machine, deduplicate issuer account identities, preserve independent profiles beside Account Pooler, and expose matching CLI/RPC aggregation.
+
 - Always show pool summaries, with an optional shared account-details disclosure instead of switching views.
 
 - Keep failed quota reads in their verified capacity pool, mark partial totals unknown, and retain timestamped last-success details without treating them as current allowance.

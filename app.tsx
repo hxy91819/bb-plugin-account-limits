@@ -4,7 +4,7 @@ import { definePluginApp, experimental_Icon as BbIcon, experimental_usePluginId,
 import { accountLimitsPanelRpcContract, type AccountLimitsPanelSnapshot, type QuotaAccount, type ProviderSnapshot, type QuotaSourceId } from "./contract.js";
 import { aggregateCliproxyPool, groupAccountPools, normalizeCliproxyWindow, orderQuotaWindows, type PoolWindow } from "./pool.js";
 import { AntigravityIcon, GrokIcon, ProviderBrandIcon, providerBrand } from "./provider-icons.js";
-import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, compactServiceSummaries, compactServiceTypes, compactCodexPoolTypes, isCodexQuotaProvider, orderAccountsByReset, quotaTone, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, unassignedQuotaFailures, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
+import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, quotaProviderRefreshInput, compactServiceSummaries, compactServiceTypes, compactCodexPoolTypes, isCodexQuotaProvider, orderAccountsByReset, quotaTone, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, unassignedQuotaFailures, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
 import { useQuotaData, useQuotaPreference, useQuotaChoicePreference } from "./quota-ui.js";
 import { panelStyles } from "./panel-styles.js";
 import { buildPoolRecovery, type PoolRecovery } from "./pool-recovery.js";
@@ -450,7 +450,7 @@ function AccountLimitsPanel({ store }: { store: QuotaUiStore }) {
   const { values: displaySettings } = useSettings();
   const snapshot = visibleQuota(rawSnapshot, hideFailures, displaySettings?.hideFreeAccounts === true);
   const load = (force = false) => refresh(force ? { force: true } : {});
-  const refreshProvider = (providerId: string, source: QuotaSourceId) => refresh({ source, providerIds: [providerId], force: true });
+  const refreshProvider = (providerId: string, source: QuotaSourceId) => refresh(quotaProviderRefreshInput(rawSnapshot, providerId, source));
 
   const sourceGroups = (["bb-providers", "account-pool", "cliproxy"] as const).map(source => ({ source,
     machines: snapshot?.machines.filter(machine => (machine.source ?? "cliproxy") === source) ?? [],

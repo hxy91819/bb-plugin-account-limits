@@ -40,6 +40,7 @@ const accountQuotaUsageSchema = z.discriminatedUnion("status", [
 // key 是 authIndex 的 sha256 前 16 位（host 侧计算），稳定且不含凭据；weight 供池聚合加权。
 const cliproxyAccountUsageSchema = z.object({
   key: z.string().min(1),
+  accountKey: z.string().min(1).optional(),
   label: z.string().min(1),
   weight: z.number().finite().positive(),
   updatedAt: z.string().datetime().nullable().optional(),
@@ -101,6 +102,7 @@ export type AccountLimitsPanelReadInput = z.infer<typeof accountLimitsPanelReadI
 
 export const accountLimitsReadInputSchema = accountLimitsPanelReadInputSchema.extend({
   source: quotaSourceIdSchema.optional(),
+  poolCodexProfiles: z.boolean().optional(),
 });
 export type AccountLimitsReadInput = z.infer<typeof accountLimitsReadInputSchema>;
 

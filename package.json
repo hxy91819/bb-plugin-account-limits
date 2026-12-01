@@ -112,6 +112,7 @@
     "usage-source-contract.ts",
     "account-pool-panel.ts",
     "native-provider-panel.ts",
+    "codex-profile-pool.ts",
     "sources.ts",
     "package-lock.json",
     "config.example.json",

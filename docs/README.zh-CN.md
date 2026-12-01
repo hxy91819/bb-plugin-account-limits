@@ -4,6 +4,7 @@
 
 ![独立、可折叠的额度来源](screenshots/dashboard.png)
 
+- **Codex profiles**：同一机器上已确认身份的账号自动合成额度资源池；同一账号的多个 profile 取最新观测，不重复计算。可展开查看 profile 标签、每个账号的额度和重置时间。未知身份或未取得额度的 profile 保留独立显示。
 - **BB Account Pooler**：自动读取已启用的 Claude、Codex 账号，无须复制登录凭证。
 - **CLI Proxy**：可选来源，配置后才出现。没有配置时不显示，也不发送代理请求。
 - 保留账号/池视图、剩余/已用切换、重置倒计时、Claude 总周与模型上限关系。
@@ -58,3 +59,5 @@ CLI Proxy 的 Claude 同时读取官方套餐资料和额度，按 Pro、Max 5x�
 详见英文 README、[架构](architecture.md)和[算法](../weekly-pace.md)。
 
 账号池有可用 Codex 额度时，精简面板、详情页和额度提醒优先使用账号池，隐藏原生 Codex 重复项；池不可用时回退到原生账户。Cursor SDK 等其他服务仍同时展示。此规则不改变 provider 开关、路由或原始观测。
+
+CLI：`bb account-limits --pool-codex-profiles`；RPC：`readAccountLimits({ poolCodexProfiles: true })`。省略选项时，仍返回原来的各 profile 数据和 ID。

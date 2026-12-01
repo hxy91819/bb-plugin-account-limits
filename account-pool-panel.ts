@@ -82,7 +82,7 @@ export function createAccountPoolPanelReader(deps: AccountPoolPanelDependencies)
             } else {
               const measurement = await deps.getResource(resource.id, input.force === true);
               account = {
-                key: resource.id, label: measurement.usage.accountEmail ?? resource.label, weight: 1,
+                key: resource.id, ...(measurement.accountKey ? { accountKey: measurement.accountKey } : {}), label: measurement.usage.accountEmail ?? resource.label, weight: 1,
                 updatedAt: measurement.observedAt === null ? null : new Date(measurement.observedAt).toISOString(),
                 usage: accountUsage(measurement),
               };

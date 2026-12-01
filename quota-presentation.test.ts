@@ -87,6 +87,7 @@ test("Cursor budget summaries and threshold reminders retain independent identit
 
 const withCodexPool = () => {
   const data = snapshot();
+  data.machines[0]!.providers[0]!.accounts[0]!.accountKey = "openai:chatgpt:shared";
   const pool = structuredClone(data.machines[0]!);
   pool.id = "pool"; pool.source = "account-pool";
   pool.providers[0]!.id = "account-pool:codex";
@@ -740,4 +741,57 @@ test("Free filtering excludes confirmed and historical Free accounts while retai
   legacy.machines[0]!.providers[0]!.accounts = [];
   legacy.machines[0]!.providers[0]!.usage = { status: "ok", planLabel: "Free", windows: [{ label: "Weekly limit", accountLabel: "Fictional legacy", usedPercent: 60, resetsAt: null }] };
   assert.equal(visibleQuota(legacy, false, true)!.machines.length, 0);
+});
+
+test("native Codex profiles form one pool per machine and deduplicate issuer accounts using the newest observation", () => {
+  const data = snapshot(20);
+  const main = data.machines[0]!.providers[0]!;
+  Object.assign(main.accounts[0]!, { accountKey: "openai:chatgpt:alpha", updatedAt: "2030-01-01T00:00:00Z" });
+  main.accounts[0]!.usage = { status: "ok", planLabel: "Pro", windows: [{ id: "weekly", label: "Weekly limit", usedPercent: 20, resetsAt: "2030-01-08T00:00:00Z" }] };
+  const l = structuredClone(main); l.id = "codex-l"; l.displayName = "Codex · L";
+  Object.assign(l.accounts[0]!, { key: "codex-l", accountKey: "openai:chatgpt:beta", label: "Another", updatedAt: "2030-01-01T01:00:00Z" });
+  if (l.accounts[0]!.usage.status === "ok") l.accounts[0]!.usage.windows[0]!.usedPercent = 60;
+  const b = structuredClone(main); b.id = "codex-b"; b.displayName = "Codex · B";
+  Object.assign(b.accounts[0]!, { key: "codex-b", updatedAt: "2030-01-01T02:00:00Z" });
+  if (b.accounts[0]!.usage.status === "ok") b.accounts[0]!.usage.windows[0]!.usedPercent = 40;
+  const unknown = structuredClone(main); unknown.id = "codex-m"; unknown.accounts[0] = { key: "codex-m", label: "Unknown", weight: 1, usage: { status: "unauthenticated" } };
+  data.machines[0]!.providers.push(l, b, unknown);
+  const remote = structuredClone(data.machines[0]!); remote.id = "remote"; data.machines.push(remote);
+  const original = structuredClone(data);
+  for (const hideFailures of [false, true]) {
+    const visible = visibleQuota(data, hideFailures)!;
+    assert.equal(visible.machines.length, 2);
+    const pool = visible.machines[0]!.providers.find(provider => provider.id === "codex:profiles");
+    assert.ok(pool);
+    assert.equal(pool.accounts.length, 2);
+    assert.match(pool.accounts[0]!.label, /Codex · B/u);
+    assert.match(pool.accounts[0]!.label, /Codex/u);
+    assert.deepEqual(compactServiceSummaries(pool, Date.parse("2030-01-01T03:00:00Z")).map(metric => metric.usedPercent), [50]);
+    assert.equal(visible.machines[0]!.providers.some(provider => provider.id === "codex-m"), !hideFailures);
+  }
+  assert.deepEqual(data, original);
+  const tracker = createQuotaAlertTracker();
+  assert.equal(tracker(data).length, 0);
+  const high = structuredClone(data);
+  for (const machine of high.machines) for (const provider of machine.providers) for (const account of provider.accounts) {
+    if (account.usage.status === "ok") for (const window of account.usage.windows) window.usedPercent = 85;
+  }
+  assert.equal(tracker(high).length, 2);
+});
+
+test("unknown native account identities remain separate and a pool only hides the matching account", () => {
+  const data = withCodexPool();
+  Object.assign(data.machines[0]!.providers[0]!.accounts[0]!, { accountKey: "openai:chatgpt:shared" });
+  Object.assign(data.machines[1]!.providers[0]!.accounts[0]!, { accountKey: "openai:chatgpt:shared" });
+  const independent = structuredClone(data.machines[0]!.providers[0]!); independent.id = "codex-l";
+  Object.assign(independent.accounts[0]!, { key: "codex-l", accountKey: "openai:chatgpt:independent" });
+  data.machines[0]!.providers.push(independent);
+  const visible = visibleQuota(data, false)!;
+  assert.ok(visible.machines[0]!.providers.some(provider => provider.id === "codex-l"));
+  assert.ok(!visible.machines[0]!.providers.some(provider => provider.id === "codex"));
+  delete independent.accounts[0]!.accountKey;
+  const repeated = structuredClone(independent); repeated.id = "codex-b"; data.machines[0]!.providers.push(repeated);
+  const unknown = visibleQuota(data, false)!;
+  assert.ok(unknown.machines[0]!.providers.some(provider => provider.id === "codex-l"));
+  assert.ok(unknown.machines[0]!.providers.some(provider => provider.id === "codex-b"));
 });

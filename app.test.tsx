@@ -625,18 +625,22 @@ test("BB native accounts render without optional sources and targeted refresh pr
   const app = await loadPluginApp(() => import("./app.js"));
   const native: AccountLimitsPanelSnapshot["machines"][number] = { id: "bb:local", source: "bb-providers", displayName: "Local", status: "connected", error: null,
     providers: [{ id: "codex", displayName: "Native Codex", updatedAt: null,
-      usage: { status: "ok", planLabel: "Pro", windows: [] }, accounts: [{ key: "codex", label: "demo@example.test", weight: 1,
+      usage: { status: "ok", planLabel: "Pro", windows: [] }, accounts: [{ key: "codex", accountKey: "issuer:main", label: "demo@example.test", weight: 1,
         usage: { status: "ok", planLabel: "Pro", windows: [{ label: "Weekly limit", usedPercent: 40, resetsAt: null }] } }] }] };
+  const second = structuredClone(native.providers[0]!); second.id = "codex-l"; second.displayName = "Codex L";
+  second.accounts[0]!.key = "codex-l"; second.accounts[0]!.accountKey = "issuer:l";
+  native.providers.push(second);
   const pool: AccountLimitsPanelSnapshot["machines"][number] = { id: "pool", source: "account-pool", displayName: "Pool", status: "connected", error: null, providers: [] };
   const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc: { readAccountLimits: (raw: unknown) => ({ machines: (raw as { source?: string }).source ? [native] : [native, pool] }) } });
   t.after(() => { slot.lifecycle.unmount(); resetLegacyPreferences(); });
   await slot.findByLabelText("BB 已有账户 来源");
-  assert.ok(slot.getByText("demo@example.test"));
-  assert.ok(slot.getByRole("progressbar", { name: /Weekly limit 剩余额度/u }));
-  await act(async () => { slot.getByRole("button", { name: "刷新 Native Codex 额度" }).click(); });
+  assert.ok(slot.getAllByText(/demo@example.test/u).length);
+  assert.ok(slot.getAllByRole("progressbar").length > 0);
+  assert.equal(slot.container.querySelectorAll(".limits-provider").length, 1);
+  await act(async () => { slot.getByRole("button", { name: "刷新 Codex 资源池 额度" }).click(); });
   assert.ok(slot.getByLabelText("BB 已有账户 来源"));
   assert.ok(slot.getByLabelText("BB Account Pooler 来源"));
-  assert.deepEqual(slot.inspection.rpcCalls.at(-1)?.input, { source: "bb-providers", providerIds: ["codex"], force: true });
+  assert.deepEqual(slot.inspection.rpcCalls.at(-1)?.input, { source: "bb-providers", providerIds: ["codex", "codex-l"], force: true });
 });
 
 test("failed accounts are hidden by default, can be restored, and the preference survives remount", async t => {
@@ -1333,7 +1337,7 @@ test("weekly budgets lead every source, with matched 5h windows as secondary sta
         ...(kind === "claude" ? [{ label: "Weekly scoped limit", usedPercent: 40, resetsAt: null }] : []),
       ];
       return { id, displayName: kind, updatedAt: null, usage: { status: "ok" as const, planLabel: null, windows: [] },
-        accounts: [{ key: kind, label: `${source}-${kind}`, weight: 1, usage: { status: "ok" as const, planLabel: null, windows } }] };
+        accounts: [{ accountKey: `issuer:${kind}`, key: kind, label: `${source}-${kind}`, weight: 1, usage: { status: "ok" as const, planLabel: null, windows } }] };
     }),
   })) };
   const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc: { readAccountLimits: () => snapshot } });

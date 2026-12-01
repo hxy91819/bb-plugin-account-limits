@@ -1,3 +1,5 @@
+import { isNativeCodexProfile } from "./codex-profile-pool.js";
+import { normalizeCliproxyWindow } from "./pool.js";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { accountLimitsPanelSnapshotSchema, type AccountLimitsPanelReadInput, type AccountLimitsPanelSnapshot, type QuotaAccount } from "./contract.js";
 
@@ -12,9 +14,10 @@ export interface NativeProviderPanelDependencies {
 
 function toProvider(id: string, displayName: string, usage: UsageResponse[string], collectedAt: number | null = null): PanelProvider {
   const label = ("accountEmail" in usage && typeof usage.accountEmail === "string" && usage.accountEmail) || displayName;
+  const accountKey = "accountKey" in usage && typeof usage.accountKey === "string" && usage.accountKey.trim() ? usage.accountKey : null;
   const normalized: QuotaAccount["usage"] = usage.status === "ok"
     ? { status: "ok", planLabel: usage.planLabel, windows: usage.windows.map((window, index) => ({
-        id: JSON.stringify([window.kind ?? "custom", window.id ?? index, window.model ?? null]),
+        id: JSON.stringify([window.kind ?? (isNativeCodexProfile(id) ? normalizeCliproxyWindow(window.label).kind : "custom"), window.id ?? (isNativeCodexProfile(id) ? normalizeCliproxyWindow(window.label).id : index), window.model ?? null]),
         label: typeof window.model === "string" && !window.label.includes(window.model) ? `${window.label} · ${window.model}` : window.label,
         usedPercent: Math.max(0, Math.min(100, window.usedPercent)),
         resetsAt: window.resetsAt && Number.isFinite(Date.parse(window.resetsAt)) ? new Date(window.resetsAt).toISOString() : null,
@@ -24,7 +27,7 @@ function toProvider(id: string, displayName: string, usage: UsageResponse[string
   // The completion of a successful collection is a valid local observation time.
   const updatedAt = usage.status === "ok" && collectedAt !== null ? new Date(collectedAt).toISOString() : null;
   return { id, displayName, updatedAt,
-    accounts: [{ key: id, label, weight: 1, updatedAt, usage: normalized }],
+    accounts: [{ key: id, ...(accountKey ? { accountKey } : {}), label, weight: 1, updatedAt, usage: normalized }],
     usage: normalized.status === "ok" ? { ...normalized, windows: normalized.windows.map(window => ({
       label: window.label, usedPercent: window.usedPercent, resetsAt: window.resetsAt, accountLabel: label,
     })) } : normalized,
@@ -49,7 +52,8 @@ export function createNativeProviderPanelReader(deps: NativeProviderPanelDepende
         // Bound collection concurrency and isolate per-provider failures.
         for (let offset = 0; offset < inventory.length; offset += 3) {
           const entries = await Promise.all(inventory.slice(offset, offset + 3).map(async provider => {
-            if (input.providerIds && !input.providerIds.includes(provider.id)) return cached.get(provider.id)
+            if (input.providerIds && !input.providerIds.includes(provider.id)
+              && !(input.providerIds.includes("codex:profiles") && isNativeCodexProfile(provider.id))) return cached.get(provider.id)
               ?? toProvider(provider.id, provider.displayName, { status: "error", message: "此 BB 账户额度尚未读取，请刷新此服务。", accountEmail: null, planLabel: null });
             try {
               const result = await deps.readUsage({ hostId: host.id, providerId: provider.id, refresh: input.force === true });
