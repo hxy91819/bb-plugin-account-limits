@@ -97,7 +97,7 @@ export function createQuotaUiStore() {
                 replacements.delete(machine.id);
                 return [replacement];
               }
-              return input.hostId && machine.id !== `bb:${input.hostId}` ? [machine] : [];
+              return input.hostId && machine.id.startsWith("bb:") && machine.id !== `bb:${input.hostId}` ? [machine] : [];
             });
             snapshot = { machines: [...machines, ...replacements.values()] };
           }

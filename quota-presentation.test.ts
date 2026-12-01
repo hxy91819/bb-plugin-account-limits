@@ -795,3 +795,20 @@ test("unknown native account identities remain separate and a pool only hides th
   assert.ok(unknown.machines[0]!.providers.some(provider => provider.id === "codex-l"));
   assert.ok(unknown.machines[0]!.providers.some(provider => provider.id === "codex-b"));
 });
+
+test("successful host-scoped refresh clears a stale source error and preserves other hosts", async () => {
+  const store = createQuotaUiStore();
+  const local = snapshot(80).machines[0]!; local.id = "bb:local";
+  const remote = snapshot(65).machines[0]!; remote.id = "bb:remote";
+  await store.refresh(async () => ({ machines: [
+    { id: "source:bb-providers", source: "bb-providers", displayName: "BB", status: "error", providers: [], error: "Failed discovery" },
+    local, remote,
+  ] }));
+  const refreshed = snapshot(20).machines[0]!; refreshed.id = "bb:local";
+  await store.refresh(async () => ({ machines: [refreshed] }), { source: "bb-providers", hostId: "local", force: true });
+  const machines = store.getSnapshot().snapshot!.machines;
+  assert.deepEqual(machines.map(machine => machine.id), ["bb:local", "bb:remote"]);
+  assert.deepEqual(machines[0], refreshed);
+  assert.deepEqual(machines[1], remote);
+  assert.equal(store.getSnapshot().error, null);
+});
