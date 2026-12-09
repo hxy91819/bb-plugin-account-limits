@@ -1840,3 +1840,48 @@ test("panel stylesheet is injected once in document head across full and compact
   assert.equal(full.container.querySelectorAll("style").length, 0);
   assert.equal(compact.container.querySelectorAll("style").length, 0);
 });
+
+test("an unidentified failed Claude account does not split a second pool or compact card, while retaining failure history", async t => {
+  installTestPluginRuntime(); dom.window.localStorage.clear();
+  const app = await loadPluginApp(() => import("./app.js"));
+  const okAccount = (key: string, planLabel: string, usedPercent: number) => ({
+    key, label: key, weight: 1,
+    usage: { status: "ok" as const, planLabel, windows: [{ label: "Weekly limit", usedPercent, resetsAt: null }] },
+  });
+  const failedUnknown = {
+    key: "bad-unknown", label: "failed@example.test", weight: 1,
+    usage: { status: "error" as const, message: "Cliproxy could not read Claude quota (401)." },
+    lastKnown: {
+      updatedAt: "2026-12-09T10:00:00.000Z",
+      usage: { status: "ok" as const, planLabel: "failed@example.test (cached)", windows: [{ label: "Weekly limit", usedPercent: 50, resetsAt: null }] },
+    },
+  };
+  const snapshot: AccountLimitsPanelSnapshot = { machines: [{
+    id: "proxy", source: "cliproxy", displayName: "Proxy", status: "connected", error: null,
+    providers: [{
+      id: "cliproxy-claude", displayName: "Claude", updatedAt: "2026-12-09T14:30:00.000Z",
+      usage: { status: "ok", planLabel: "3/4 accounts", windows: [] },
+      accounts: [okAccount("u1", "Ultra", 20), okAccount("m1", "Max 5x", 40), okAccount("t1", "Team 5x · team_tier_1", 60), failedUnknown],
+    }],
+  }] };
+  const rpc = { readAccountLimits: () => snapshot };
+  const full = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc });
+  const footer = app.experimentalSidebarFooterItems[0]!;
+  if (footer.kind !== "disclosure") throw new Error("Missing compact panel");
+  const compact = renderSlot(footer, { dismiss() {} }, { rpc });
+  t.after(() => { full.lifecycle.unmount(); compact.lifecycle.unmount(); dom.window.localStorage.clear(); });
+
+  await within(full.container).findByText("Claude");
+  assert.equal(full.container.querySelectorAll(".limits-pool").length, 1);
+  assert.equal(within(full.container).queryByText("套餐未识别"), null);
+  assert.match(full.container.textContent!, /数据不完整 · 3\/4 个账号返回该窗口/u);
+  assert.match(full.container.textContent!, /failed@example\.test：查询失败/u);
+
+  const cards = compact.container.querySelectorAll(".limits-compact-service");
+  assert.equal(cards.length, 1);
+  assert.equal(within(compact.container).queryByRole("button", { name: /未标套餐|套餐未识别/u }), null);
+  assert.match(cards[0]!.textContent!, /\* · 3\/4/u);
+  assert.match(compact.container.textContent!, /failed@example\.test：查询失败/u);
+  await act(async () => { setAccountDetails(within(compact.container), true); });
+  assert.equal(compact.container.querySelectorAll(".limits-compact-account").length, 4);
+});

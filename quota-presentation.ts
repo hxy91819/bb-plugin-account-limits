@@ -359,6 +359,16 @@ export function compactPoolSummaries(provider: AccountLimitsPanelSnapshot["machi
 }
 
 
+export function isUnidentifiedFailedOnly(group: { accounts: readonly QuotaAccount[] }): boolean {
+  return group.accounts.length > 0 && group.accounts.every(account =>
+    account.usage.status !== "ok" && !verifiedAccountPlan(account));
+}
+
+export function visiblePoolGroups<T extends { accounts: readonly QuotaAccount[] }>(groups: readonly T[]): T[] {
+  const primary = groups.filter(group => !isUnidentifiedFailedOnly(group));
+  return primary.length ? primary : [...groups];
+}
+
 /** One selector per Codex source; tiers remain independent metrics within it. */
 export function isCodexQuotaProvider(id: string): boolean {
   return id === "codex" || id === "codex:profiles" || id.startsWith("codex-") || id === "cliproxy-codex" || id === "account-pool:codex";
@@ -366,7 +376,7 @@ export function isCodexQuotaProvider(id: string): boolean {
 export function compactServiceTypes(provider: AccountLimitsPanelSnapshot["machines"][number]["providers"][number]) {
   return isCodexQuotaProvider(provider.id)
     ? [{ id: "codex-overview", label: null, accounts: provider.accounts, note: undefined as string | undefined }]
-    : groupProviderAccountTypes(provider.id, provider.accounts);
+    : visiblePoolGroups(groupProviderAccountTypes(provider.id, provider.accounts));
 }
 export function compactServiceSummaries(provider: AccountLimitsPanelSnapshot["machines"][number]["providers"][number], now: number, unassigned = 0, queryFailures = 0): CompactPoolSummary[] {
   if (!isCodexQuotaProvider(provider.id)) return compactPoolSummaries(provider, now, unassigned, queryFailures);

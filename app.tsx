@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { toast } from "sonner";
 import { definePluginApp, experimental_Icon as BbIcon, experimental_usePluginId, useBbNavigate, useSdk, useSettings } from "@get-bb/plugin-sdk/app";
 import type { AccountLimitsPanelSnapshot, QuotaAccount, ProviderSnapshot, QuotaSourceId } from "./contract.js";
-import { aggregateCliproxyPool, groupAccountPools, normalizeCliproxyWindow, orderQuotaWindows, type PoolWindow } from "./pool.js";
+import { aggregateCliproxyPool, groupAccountPools, normalizeCliproxyWindow, orderQuotaWindows, verifiedAccountPlan, type PoolWindow } from "./pool.js";
 import { AntigravityIcon, GrokIcon, ProviderBrandIcon, providerBrand } from "./provider-icons.js";
-import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, quotaProviderRefreshInput, compactServiceSummaries, compactServiceTypes, compactCodexPoolTypes, isCodexQuotaProvider, orderAccountsByReset, quotaTone, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, unassignedQuotaFailures, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
+import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, visiblePoolGroups, quotaProviderRefreshInput, compactServiceSummaries, compactServiceTypes, compactCodexPoolTypes, isCodexQuotaProvider, orderAccountsByReset, quotaTone, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, unassignedQuotaFailures, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
 import { useQuotaData, useQuotaPreference, useQuotaChoicePreference } from "./quota-ui.js";
 import { panelStyles } from "./panel-styles.js";
 import { buildPoolRecovery, type PoolRecovery } from "./pool-recovery.js";
@@ -313,16 +313,28 @@ function poolWindowDetail(window: PoolWindow, totalAccounts: number, failedAccou
 }
 
 function PoolUsage({ provider, now, mode, unassigned = 0, queryFailures = 0 }: { provider: PanelProvider; now: number; mode: DisplayMode; unassigned?: number; queryFailures?: number }) {
-  const groups = useMemo(() => groupAccountPools(provider.id, providerAccounts(provider)).map(group => {
-    const memberKeys = new Set(group.accounts.map(member => member.key));
-    const outside = provider.accounts.filter(account => !memberKeys.has(account.key));
+  const { groups, omittedUnassigned } = useMemo(() => {
+    const all = groupAccountPools(provider.id, providerAccounts(provider));
+    const visible = visiblePoolGroups(all);
+    const visibleSet = new Set(visible);
+    const omitted = visible.length < all.length
+      ? all.filter(group => !visibleSet.has(group)).flatMap(group => [...group.accounts])
+      : [];
     return {
-      group,
-      outsideFailures: unassignedQuotaFailures(provider.id, outside, true),
-      outsideUnassigned: unassignedQuotaFailures(provider.id, outside),
+      omittedUnassigned: omitted,
+      groups: visible.map(group => {
+        const memberKeys = new Set(group.accounts.map(member => member.key));
+        const outside = provider.accounts.filter(account => !memberKeys.has(account.key));
+        return {
+          group,
+          outsideFailures: unassignedQuotaFailures(provider.id, outside, true),
+          outsideUnassigned: unassignedQuotaFailures(provider.id, outside),
+        };
+      }),
     };
-  }), [provider]);
+  }, [provider]);
   return <div className="limits-pools">
+    {omittedUnassigned.length > 0 && <UnknownAccounts accounts={omittedUnassigned} now={now} />}
     {groups.map(({ group, outsideFailures, outsideUnassigned }) => <section key={group.id}
       className="limits-pool"
       aria-label={group.label ? `${group.label} 的池额度` : undefined}>
@@ -624,6 +636,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
     compactServiceTypes(provider).map(type => {
       const memberKeys = new Set(type.accounts.map(member => member.key));
       const outside = provider.accounts.filter(account => !memberKeys.has(account.key));
+      const unassignedAccounts = outside.filter(account => account.usage.status !== "ok" && !verifiedAccountPlan(account));
       const scopedProvider = { ...provider, accounts: [...type.accounts] };
       const queryFailures = unassignedQuotaFailures(provider.id, outside, true);
       const unassigned = unassignedQuotaFailures(provider.id, outside);
@@ -637,6 +650,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
         codex,
         accountCount: allAccounts.length,
         unknown,
+        unassignedAccounts,
         rawMetrics,
         tier: type.label?.replace(/^Google AI /iu, "") ?? null,
         service: provider.displayName.replace(" (SDK)", "").replace(/^Gemini · /u, ""),
@@ -651,9 +665,13 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
   const activeCodexProviders = useMemo(() => active?.codex
     ? compactCodexPoolTypes(active.provider).map(type => ({ id: type.id, provider: { ...active.provider, accounts: [...type.accounts] } }))
     : [], [active]);
-  const activeOrderedAccounts = useMemo(() => view === "accounts" && active && active.provider.accounts.length > 0
-    ? orderAccountsByReset(active.provider.accounts.filter(account => !hideFailures || account.usage.status === "ok" || Boolean(account.lastKnown)), now)
-    : [], [view, active, hideFailures, now]);
+  const activeOrderedAccounts = useMemo(() => {
+    if (view !== "accounts" || !active) return [];
+    const accounts = active.codex ? active.provider.accounts : [...active.provider.accounts, ...active.unassignedAccounts];
+    return accounts.length > 0
+      ? orderAccountsByReset(accounts.filter(account => !hideFailures || account.usage.status === "ok" || Boolean(account.lastKnown)), now)
+      : [];
+  }, [view, active, hideFailures, now]);
   return <section ref={panelRef} className="limits-panel limits-compact" aria-label="账户额度精简版">
     <header className="limits-compact-head">
       <span className="limits-compact-brand"><QuotaMark /><strong>账户额度</strong></span>
@@ -716,7 +734,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
             </p>}
             {activeCodexProviders.map(entry => <PoolUsage key={entry.id}
               provider={entry.provider} now={now} mode={mode} />)}
-          </> : <PoolUsage provider={active.provider} now={now} mode={mode} unassigned={active.unassigned} queryFailures={active.queryFailures} />}
+          </> : <>{active.unassignedAccounts.length > 0 && <UnknownAccounts accounts={active.unassignedAccounts} now={now} />}<PoolUsage provider={active.provider} now={now} mode={mode} unassigned={active.unassigned} queryFailures={active.queryFailures} /></>}
           {view === "accounts" && <section className="limits-account-details" aria-label="账号详情"><h3>账号详情</h3>{active.provider.accounts.length ? activeOrderedAccounts.map(account => <section key={account.key} className="limits-compact-account" aria-label={`${account.label} 的额度`}>
             <div className="limits-compact-identity"><h3 title={account.label}>{account.label}</h3>{account.usage.status === "ok" && account.usage.planLabel && <span title={account.usage.planLabel}>{account.usage.planLabel}</span>}</div>
             {account.usage.status === "ok" ? account.usage.windows.length ? <QuotaWindows providerId={active.provider.id} windows={accountWindows(account, now, active.provider.updatedAt).map(window => ({ ...window, displayLabel: shortWindowLabel(window.label) === "周" ? "周额度" : undefined }))} now={now} mode={mode} /> : <p className="limits-message">未报告额度窗口。</p>
