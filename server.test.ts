@@ -192,3 +192,59 @@ test("SQLite history survives cache recreation and targeted refreshes without re
     assert.equal(recreated.read("other-host"), null);
   } finally { db.close(); }
 });
+
+test("concurrent expired reads coalesce into one host query per scope", async () => {
+  let hostReads = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const reader = createPanelSnapshotReader({
+    cache: createInMemoryPanelCache(),
+    listHosts: async () => [{ id: "host-local", name: "本机", status: "connected" }],
+    readHost: async () => {
+      hostReads += 1;
+      await gate;
+      return cliproxySnapshot(15, 25);
+    },
+    now: () => 1_700_000_000_000,
+  });
+
+  const first = reader({});
+  const second = reader({});
+  release();
+  const [a, b] = await Promise.all([first, second]);
+
+  assert.equal(hostReads, 1);
+  assert.equal(usedPercent(a.machines[0]?.providers[0]), 15);
+  assert.equal(usedPercent(b.machines[0]?.providers[0]), 15);
+});
+
+test("SQLite cache serves repeated reads from memory after initial load", async () => {
+  const { default: Database } = await import("better-sqlite3");
+  const { createSqlitePanelCache } = await import("./server.js");
+  const db = new Database(":memory:");
+  try {
+    db.exec("CREATE TABLE cliproxy_usage_cache_hosts (host_id TEXT PRIMARY KEY, full_snapshot_updated_at_ms INTEGER NOT NULL); CREATE TABLE cliproxy_usage_cache_providers (host_id TEXT NOT NULL, provider_id TEXT NOT NULL, provider_json TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, PRIMARY KEY (host_id, provider_id))");
+    let selectProviderCalls = 0;
+    const originalPrepare = db.prepare.bind(db);
+    const instrumented = {
+      prepare(sql: string) {
+        const stmt = originalPrepare(sql);
+        if (sql.includes("SELECT provider_json")) {
+          return {
+            all: (...params: unknown[]) => { selectProviderCalls += 1; return stmt.all(...params); },
+            get: (...params: unknown[]) => stmt.get(...params),
+            run: (...params: unknown[]) => stmt.run(...params),
+          };
+        }
+        return stmt;
+      },
+      transaction: db.transaction.bind(db),
+    };
+    const cache = createSqlitePanelCache(instrumented);
+    cache.replaceAll("proxy", cliproxySnapshot(10, 20).providers, 1000);
+    const afterWriteCalls = selectProviderCalls;
+    assert.equal(usedPercent(cache.read("proxy")!.providers[0]), 10);
+    assert.equal(usedPercent(cache.read("proxy")!.providers[0]), 10);
+    assert.equal(selectProviderCalls, afterWriteCalls);
+  } finally { db.close(); }
+});

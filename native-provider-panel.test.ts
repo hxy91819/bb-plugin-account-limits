@@ -178,3 +178,37 @@ test("refreshing one native Codex pool never queries another host even when prof
   assert.deepEqual(calls, ["a:codex", "a:codex-l"]);
   assert.deepEqual(result.machines.map(machine => machine.id), ["bb:a"]);
 });
+
+test("connected hosts query in parallel and a slow provider does not stall rolling concurrency", async () => {
+  const started: string[] = [];
+  let releaseHostA!: () => void;
+  const hostAGate = new Promise<void>(resolve => { releaseHostA = resolve; });
+  let releaseSlow!: () => void;
+  const slowGate = new Promise<void>(resolve => { releaseSlow = resolve; });
+  const reader = createNativeProviderPanelReader({
+    listHosts: async () => [{ id: "a", name: "A", status: "connected" }, { id: "b", name: "B", status: "connected" }],
+    listProviders: async hostId => {
+      started.push(`list:${hostId}`);
+      if (hostId === "a") await hostAGate;
+      return hostId === "a"
+        ? [{ id: "p1", displayName: "P1" }, { id: "p2", displayName: "P2" }, { id: "p3", displayName: "P3" }, { id: "p4", displayName: "P4" }, { id: "p5", displayName: "P5" }]
+        : [{ id: "p1", displayName: "P1" }];
+    },
+    readUsage: async ({ hostId, providerId }) => {
+      started.push(`${hostId}:${providerId}`);
+      if (hostId === "a" && providerId === "p1") await slowGate;
+      return { [providerId]: ok };
+    },
+  });
+
+  const pending = reader({});
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(started.includes("list:b"), "host B must start without waiting for host A");
+  releaseHostA();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(started.includes("a:p5"), "p5 must start as soon as fast slots free up while p1 is still pending");
+  releaseSlow();
+  const snapshot = await pending;
+  assert.deepEqual(snapshot.machines.map(machine => machine.id), ["bb:a", "bb:b"]);
+  assert.deepEqual(snapshot.machines[0]!.providers.map(provider => provider.id), ["p1", "p2", "p3", "p4", "p5"]);
+});

@@ -1,4 +1,5 @@
 import { isNativeCodexProfile } from "./codex-profile-pool.js";
+import { mapWithConcurrency } from "./concurrency.js";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { accountLimitsPanelSnapshotSchema, type AccountLimitsPanelReadInput, type AccountLimitsReadInput, type AccountLimitsPanelSnapshot, type QuotaAccount } from "./contract.js";
 
@@ -38,52 +39,65 @@ function toProvider(id: string, displayName: string, usage: UsageResponse[string
   };
 }
 
+const NATIVE_PROVIDER_CONCURRENCY = 4;
+
 /** Reuses BB's provider maintenance API; credentials and provider discovery remain owned by BB. */
 export function createNativeProviderPanelReader(deps: NativeProviderPanelDependencies) {
   const previous = new Map<string, Map<string, PanelProvider>>();
   return async (input: AccountLimitsPanelReadInput & Pick<AccountLimitsReadInput, "hostId">): Promise<AccountLimitsPanelSnapshot> => {
-    const machines = [];
-    for (const host of await deps.listHosts()) {
-      if (input.hostId && input.hostId !== host.id) continue;
+    const hosts = (await deps.listHosts()).filter(host => !input.hostId || input.hostId === host.id);
+    const requestedSet = input.providerIds ? new Set(input.providerIds) : null;
+    const includeCodexProfiles = requestedSet?.has("codex:profiles") ?? false;
+    const results = await Promise.all(hosts.map(async host => {
       const cached = previous.get(host.id) ?? new Map<string, PanelProvider>();
       if (host.status !== "connected") {
-        if (cached.size) machines.push({ id: `bb:${host.id}`, source: "bb-providers" as const, displayName: host.name,
-          status: "disconnected" as const, providers: [], error: null });
-        continue;
+        return cached.size
+          ? { id: `bb:${host.id}`, source: "bb-providers" as const, displayName: host.name, status: "disconnected" as const, providers: [], error: null }
+          : null;
       }
       try {
         const inventory = await deps.listProviders(host.id);
-        const providers: PanelProvider[] = [];
-        // Bound collection concurrency and isolate per-provider failures.
-        for (let offset = 0; offset < inventory.length; offset += 3) {
-          const entries = await Promise.all(inventory.slice(offset, offset + 3).map(async provider => {
-            if (input.providerIds && !input.providerIds.includes(provider.id)
-              && !(input.providerIds.includes("codex:profiles") && isNativeCodexProfile(provider.id))) return cached.get(provider.id)
+        const resolved = new Array<PanelProvider | null>(inventory.length);
+        const toQuery: Array<{ index: number; provider: typeof inventory[number] }> = [];
+        for (let index = 0; index < inventory.length; index++) {
+          const provider = inventory[index]!;
+          const selected = !requestedSet || requestedSet.has(provider.id)
+            || (includeCodexProfiles && isNativeCodexProfile(provider.id));
+          if (!selected) {
+            resolved[index] = cached.get(provider.id)
               ?? toProvider(provider.id, provider.displayName, { status: "error", message: "此 BB 账户额度尚未读取，请刷新此服务。", accountEmail: null, planLabel: null });
-            try {
-              const result = await deps.readUsage({ hostId: host.id, providerId: provider.id, refresh: input.force === true });
-              const usage = result[provider.id];
-              // Verified BB native Codex/Claude handlers collect fresh upstream usage;
-              // third-party providers may return caches without an observation time.
-              const freshCollection = provider.pluginId === "provider-codex" || provider.pluginId === "provider-claude-code";
-              return usage ? toProvider(provider.id, provider.displayName, usage, freshCollection ? (deps.now?.() ?? Date.now()) : null) : null;
-            } catch {
-              return toProvider(provider.id, provider.displayName, { status: "error", message: "读取此 BB 账户额度失败，请重试。", accountEmail: null, planLabel: null });
-            }
-          }));
-          providers.push(...entries.filter(entry => entry !== null));
+          } else {
+            toQuery.push({ index, provider });
+          }
         }
+        // Bound collection concurrency with a rolling worker pool and isolate per-provider failures.
+        await mapWithConcurrency(toQuery, NATIVE_PROVIDER_CONCURRENCY, async ({ index, provider }) => {
+          try {
+            const result = await deps.readUsage({ hostId: host.id, providerId: provider.id, refresh: input.force === true });
+            const usage = result[provider.id];
+            // Verified BB native Codex/Claude handlers collect fresh upstream usage;
+            // third-party providers may return caches without an observation time.
+            const freshCollection = provider.pluginId === "provider-codex" || provider.pluginId === "provider-claude-code";
+            resolved[index] = usage ? toProvider(provider.id, provider.displayName, usage, freshCollection ? (deps.now?.() ?? Date.now()) : null) : null;
+          } catch {
+            resolved[index] = toProvider(provider.id, provider.displayName, { status: "error", message: "读取此 BB 账户额度失败，请重试。", accountEmail: null, planLabel: null });
+          }
+        });
+        const providers = resolved.filter((entry): entry is PanelProvider => entry !== null);
         previous.set(host.id, new Map(providers.map(provider => [provider.id, provider])));
-        if (providers.length) machines.push({ id: `bb:${host.id}`, source: "bb-providers" as const, displayName: host.name,
-          status: "connected" as const, providers, error: null });
+        return providers.length
+          ? { id: `bb:${host.id}`, source: "bb-providers" as const, displayName: host.name, status: "connected" as const, providers, error: null }
+          : null;
       } catch {
-        machines.push({ id: `bb:${host.id}`, source: "bb-providers" as const, displayName: host.name,
+        return {
+          id: `bb:${host.id}`, source: "bb-providers" as const, displayName: host.name,
           status: cached.size ? "connected" as const : "error" as const,
           providers: [...cached.values()], error: cached.size
             ? "无法发现此机器的 BB 额度来源，正在显示上次读取的缓存。"
-            : "无法发现此机器的 BB 额度来源，请重试。" });
+            : "无法发现此机器的 BB 额度来源，请重试。",
+        };
       }
-    }
-    return accountLimitsPanelSnapshotSchema.parse({ machines });
+    }));
+    return accountLimitsPanelSnapshotSchema.parse({ machines: results.filter(machine => machine !== null) });
   };
 }

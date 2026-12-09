@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { cliproxyAccountsFromAuthFiles, discoveredCliproxyGroups, normalizeAntigravityUsage, normalizeClaudeUsage, normalizeCliproxyCachedUsage, normalizeCliproxyCodexUsage, normalizeGrokUsage, normalizeKimiUsage, readCliproxyProviderAccountUsages, readCliproxyProviderUsage, readCliproxyUsage } from "./usage.js";
+import { cliproxyAccountsFromAuthFiles, createCliproxyMetadataCache, discoveredCliproxyGroups, normalizeAntigravityUsage, normalizeClaudeUsage, normalizeCliproxyCachedUsage, normalizeCliproxyCodexUsage, normalizeGrokUsage, normalizeKimiUsage, readCliproxyProviderAccountUsages, readCliproxyProviderUsage, readCliproxyUsage } from "./usage.js";
 import { groupAccountPools } from "./pool.js";
 
 test("CLI Proxy Claude profile identifies Ultra migration and combines supported weekly tiers", async () => {
@@ -555,4 +555,71 @@ test("Antigravity handles long upstream quota names without blocking the host", 
     assert.ok(result.supported && result.usage.status === "ok");
     assert.equal(result.usage.windows[0].label, "Custom: " + displayName);
   `], { cwd: new URL(".", import.meta.url), timeout: 5_000, stdio: "pipe" });
+});
+
+test("metadata cache reuses Claude profile plans and Antigravity projects, refreshing on stale project errors", async () => {
+  const originalFetch = globalThis.fetch;
+  let now = 1_000_000;
+  const cache = createCliproxyMetadataCache(60_000, () => now);
+  const calls: string[] = [];
+  let antigravityProject = "proj-v1";
+  let rejectOldProject = false;
+  globalThis.fetch = async (_input, init) => {
+    const call = JSON.parse(String(init?.body));
+    const url = String(call.url);
+    calls.push(url);
+    if (url.endsWith("/profile")) {
+      return new Response(JSON.stringify({ status_code: 200, body: JSON.stringify({ organization: { organization_type: "claude_ultra" } }) }));
+    }
+    if (url.endsWith("/usage")) {
+      return new Response(JSON.stringify({ status_code: 200, body: JSON.stringify({ limits: [{ kind: "weekly_all", percent: 20, resets_at: "2026-11-05T10:00:00Z" }] }) }));
+    }
+    if (url.endsWith(":loadCodeAssist")) {
+      return new Response(JSON.stringify({ status_code: 200, body: JSON.stringify({ cloudaicompanionProject: antigravityProject, paidTier: { name: "Google AI Ultra" } }) }));
+    }
+    const payload = JSON.parse(String(call.data));
+    if (rejectOldProject && payload.project === "proj-v1") {
+      return new Response(JSON.stringify({ status_code: 404, body: "{}" }));
+    }
+    return new Response(JSON.stringify({ status_code: 200, body: JSON.stringify({ groups: [
+      { displayName: "Gemini Models", buckets: [{ window: "weekly", remainingFraction: 0.7 }] },
+      { displayName: "Claude and GPT models", buckets: [{ window: "weekly", remainingFraction: 0.8 }] },
+    ] }) }));
+  };
+  try {
+    const claudeOpts = {
+      managementBaseUrl: "http://cliproxy.test/v0/management",
+      authFiles: { files: [{ provider: "claude", auth_index: "c1" }] },
+      metadataCache: cache,
+    };
+    const c1 = await readCliproxyUsage({ provider: "claude", authIndex: "c1", label: "C1" }, claudeOpts);
+    const c2 = await readCliproxyUsage({ provider: "claude", authIndex: "c1", label: "C1" }, claudeOpts);
+    assert.ok(c1.supported && c1.usage.status === "ok" && c1.usage.planLabel === "Ultra");
+    assert.ok(c2.supported && c2.usage.status === "ok" && c2.usage.planLabel === "Ultra");
+    assert.equal(calls.filter(url => url.endsWith("/profile")).length, 1);
+
+    now += 60_000;
+    await readCliproxyUsage({ provider: "claude", authIndex: "c1", label: "C1" }, claudeOpts);
+    assert.equal(calls.filter(url => url.endsWith("/profile")).length, 2);
+
+    calls.length = 0;
+    const agyOpts = {
+      managementBaseUrl: "http://cliproxy.test/v0/management",
+      authFiles: { files: [{ provider: "antigravity", auth_index: "a1" }] },
+      metadataCache: cache,
+    };
+    const a1 = await readCliproxyUsage({ provider: "antigravity", authIndex: "a1", label: "A1" }, agyOpts);
+    const a2 = await readCliproxyUsage({ provider: "antigravity", authIndex: "a1", label: "A1" }, agyOpts);
+    assert.ok(a1.supported && a1.usage.status === "ok" && a1.usage.planLabel === "Google AI Ultra");
+    assert.ok(a2.supported && a2.usage.status === "ok" && a2.usage.planLabel === "Google AI Ultra");
+    assert.equal(calls.filter(url => url.endsWith(":loadCodeAssist")).length, 1);
+
+    rejectOldProject = true;
+    antigravityProject = "proj-v2";
+    const a3 = await readCliproxyUsage({ provider: "antigravity", authIndex: "a1", label: "A1" }, agyOpts);
+    assert.ok(a3.supported && a3.usage.status === "ok");
+    assert.equal(calls.filter(url => url.endsWith(":loadCodeAssist")).length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

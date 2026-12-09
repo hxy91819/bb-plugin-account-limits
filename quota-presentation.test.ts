@@ -812,3 +812,21 @@ test("successful host-scoped refresh clears a stale source error and preserves o
   assert.deepEqual(machines[1], remote);
   assert.equal(store.getSnapshot().error, null);
 });
+
+test("shared quota UI store notifies subscribers once on completion instead of double-publishing", async () => {
+  const store = createQuotaUiStore();
+  const transitions: Array<{ loading: boolean; hasSnapshot: boolean }> = [];
+  const unsubscribe = store.subscribe(() => {
+    const current = store.getSnapshot();
+    transitions.push({ loading: current.loading, hasSnapshot: current.snapshot !== null });
+  });
+  try {
+    await store.refresh(async () => snapshot(40));
+    assert.deepEqual(transitions, [
+      { loading: true, hasSnapshot: false },
+      { loading: false, hasSnapshot: true },
+    ]);
+  } finally {
+    unsubscribe();
+  }
+});

@@ -1,8 +1,8 @@
 import { cliproxyProviderDisplayName, cliproxyProviderId } from "./config.js";
+import { mapWithConcurrency } from "./concurrency.js";
 import { orderQuotaWindows } from "./pool.js";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import type { ProviderUsageResult } from "@get-bb/plugin-sdk/provider-bridge";
 export function usageError(message: string): ProviderUsageResult {
   return { supported: true, usage: { status: "error", message, planLabel: null, accountEmail: null } };
@@ -22,12 +22,61 @@ export interface CliproxyUsageAccount {
   poolWeight?: number;
 }
 
+export interface CliproxyAntigravityProject {
+  project: string;
+  planLabel: string | null;
+}
+
+export interface CliproxyMetadataCache {
+  getClaudePlan(key: string): string | null;
+  setClaudePlan(key: string, planLabel: string): void;
+  getAntigravityProject(key: string): CliproxyAntigravityProject | null;
+  setAntigravityProject(key: string, value: CliproxyAntigravityProject): void;
+  deleteAntigravityProject(key: string): void;
+}
+
+export const CLIPROXY_METADATA_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const CLAUDE_PROFILE_MAX_TIMEOUT_MS = 8_000;
+const CLIPROXY_ACCOUNT_CONCURRENCY = 6;
+
+export function createCliproxyMetadataCache(
+  ttlMs = CLIPROXY_METADATA_CACHE_TTL_MS,
+  now: () => number = () => Date.now(),
+): CliproxyMetadataCache {
+  const claudePlans = new Map<string, { value: string; expiresAt: number }>();
+  const antigravityProjects = new Map<string, { value: CliproxyAntigravityProject; expiresAt: number }>();
+  return {
+    getClaudePlan(key) {
+      const entry = claudePlans.get(key);
+      if (!entry) return null;
+      if (now() >= entry.expiresAt) { claudePlans.delete(key); return null; }
+      return entry.value;
+    },
+    setClaudePlan(key, value) {
+      claudePlans.set(key, { value, expiresAt: now() + ttlMs });
+    },
+    getAntigravityProject(key) {
+      const entry = antigravityProjects.get(key);
+      if (!entry) return null;
+      if (now() >= entry.expiresAt) { antigravityProjects.delete(key); return null; }
+      return entry.value;
+    },
+    setAntigravityProject(key, value) {
+      antigravityProjects.set(key, { value, expiresAt: now() + ttlMs });
+    },
+    deleteAntigravityProject(key) {
+      antigravityProjects.delete(key);
+    },
+  };
+}
+
 export interface CliproxyUsageOptions {
   managementBaseUrl: string;
   managementKey?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
   authFiles?: unknown;
+  metadataCache?: CliproxyMetadataCache;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -137,13 +186,40 @@ export async function discoverCliproxyAccounts(
   return { accounts: cliproxyAccountsFromAuthFiles(authFiles, configured), authFiles };
 }
 
-function getSelectedCliproxyRecord(raw: unknown, account: CliproxyUsageAccount): JsonRecord | ProviderUsageResult {
+interface CliproxyAuthFilesIndex {
+  files: JsonRecord[];
+  byProviderAuthIndex: Map<string, JsonRecord[]>;
+}
+
+function indexCliproxyAuthFiles(raw: unknown): CliproxyAuthFilesIndex {
   const response = asRecord(raw);
-  const files = response && Array.isArray(response.files) ? response.files.map(asRecord).filter((value): value is JsonRecord => value !== null) : [];
-  const matches = files.filter(record => cliproxyRecordMatches(record, account));
-  if (matches.length === 1) return matches[0];
+  const files = response && Array.isArray(response.files)
+    ? response.files.map(asRecord).filter((value): value is JsonRecord => value !== null)
+    : [];
+  const byProviderAuthIndex = new Map<string, JsonRecord[]>();
+  for (const record of files) {
+    const provider = cliproxyRecordProvider(record);
+    const authIndex = cliproxyRecordAuthIndex(record);
+    if (!provider || !authIndex) continue;
+    const key = `${provider}\0${authIndex}`;
+    const bucket = byProviderAuthIndex.get(key);
+    if (bucket) bucket.push(record);
+    else byProviderAuthIndex.set(key, [record]);
+  }
+  return { files, byProviderAuthIndex };
+}
+
+function getSelectedCliproxyRecordFromIndex(index: CliproxyAuthFilesIndex, account: CliproxyUsageAccount): JsonRecord | ProviderUsageResult {
+  const matches = account.authIndex
+    ? (index.byProviderAuthIndex.get(`${account.provider.toLowerCase()}\0${account.authIndex}`) ?? [])
+    : index.files.filter(record => cliproxyRecordMatches(record, account));
+  if (matches.length === 1) return matches[0]!;
   if (matches.length > 1) return usageError("Cliproxy account selector matches more than one credential; configure authIndex.");
   return usageError("Cliproxy account was not found; check the configured provider and selector.");
+}
+
+function getSelectedCliproxyRecord(raw: unknown, account: CliproxyUsageAccount): JsonRecord | ProviderUsageResult {
+  return getSelectedCliproxyRecordFromIndex(indexCliproxyAuthFiles(raw), account);
 }
 
 function isUsageResult(value: JsonRecord | ProviderUsageResult): value is ProviderUsageResult {
@@ -527,6 +603,7 @@ async function readAntigravityUsageThroughCliproxy(
   authIndex: string,
   signal: AbortSignal | undefined,
   timeoutMs: number,
+  metadataCache?: CliproxyMetadataCache,
 ): Promise<{ status: number; body: unknown; planLabel: string | null }> {
   // A bare "antigravity" UA can omit Gemini on daily; production can return
   // untouched placeholder quotas for accounts whose traffic is served by daily.
@@ -534,20 +611,48 @@ async function readAntigravityUsageThroughCliproxy(
   const architecture = process.arch === "arm64" ? "arm64" : "amd64";
   const header = { Authorization: "Bearer $TOKEN$", Accept: "*/*", "Content-Type": "application/json",
     "User-Agent": `antigravity/hub/2.9.1 ${platform}/${architecture}` };
-  const load = await callCliproxyApi(managementBaseUrl, managementKey, authIndex, {
-    method: "POST",
-    url: "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
-    header,
-    data: JSON.stringify({ metadata: { ideType: "ANTIGRAVITY" } }),
-  }, signal, timeoutMs);
-  const loadBody = asRecord(load.body);
-  const project = asString(loadBody?.cloudaicompanionProject);
-  if (load.status < 200 || load.status >= 300 || !project) return { status: load.status, body: null, planLabel: null };
-  const planLabel = asString(asRecord(loadBody?.paidTier)?.name) ?? asString(asRecord(loadBody?.currentTier)?.name);
-  const request = { method: "POST", header, data: JSON.stringify({ project }) };
-  const quota = await callCliproxyApi(managementBaseUrl, managementKey, authIndex, {
+  const cacheKey = `${managementBaseUrl}\0${authIndex}`;
+  const loadProject = async (): Promise<{ status: number; project: string | null; planLabel: string | null }> => {
+    const load = await callCliproxyApi(managementBaseUrl, managementKey, authIndex, {
+      method: "POST",
+      url: "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+      header,
+      data: JSON.stringify({ metadata: { ideType: "ANTIGRAVITY" } }),
+    }, signal, timeoutMs);
+    const loadBody = asRecord(load.body);
+    const project = asString(loadBody?.cloudaicompanionProject);
+    if (load.status < 200 || load.status >= 300 || !project) return { status: load.status, project: null, planLabel: null };
+    const planLabel = asString(asRecord(loadBody?.paidTier)?.name) ?? asString(asRecord(loadBody?.currentTier)?.name);
+    metadataCache?.setAntigravityProject(cacheKey, { project, planLabel });
+    return { status: load.status, project, planLabel };
+  };
+  const cached = metadataCache?.getAntigravityProject(cacheKey) ?? null;
+  let project: string;
+  let planLabel: string | null;
+  if (cached) {
+    project = cached.project;
+    planLabel = cached.planLabel;
+  } else {
+    const loaded = await loadProject();
+    if (!loaded.project) return { status: loaded.status, body: null, planLabel: null };
+    project = loaded.project;
+    planLabel = loaded.planLabel;
+  }
+  let request = { method: "POST", header, data: JSON.stringify({ project }) };
+  let quota = await callCliproxyApi(managementBaseUrl, managementKey, authIndex, {
     ...request, url: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
   }, signal, timeoutMs);
+  if (cached && (quota.status < 200 || quota.status >= 300) && ![401, 403, 429].includes(quota.status)) {
+    metadataCache?.deleteAntigravityProject(cacheKey);
+    const reloaded = await loadProject();
+    if (!reloaded.project) return { status: reloaded.status, body: null, planLabel: null };
+    project = reloaded.project;
+    planLabel = reloaded.planLabel;
+    request = { method: "POST", header, data: JSON.stringify({ project }) };
+    quota = await callCliproxyApi(managementBaseUrl, managementKey, authIndex, {
+      ...request, url: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+    }, signal, timeoutMs);
+  }
   const normalized = normalizeAntigravityUsage(quota.body, { provider: "antigravity" });
   const usable = quota.status >= 200 && quota.status < 300 && hasOkUsage(normalized);
   const complete = (value: ProviderUsageResult) => {
@@ -625,11 +730,17 @@ async function readCliproxyAccountUsage(
   const timeoutMs = options.timeoutMs ?? 20_000;
   const authIndex = asString(selected.auth_index) ?? asString(selected.authIndex);
   if (account.provider.toLowerCase() === "claude" && authIndex) {
-    const [upstream, profile] = await Promise.all([
-      readClaudeResourceThroughCliproxy(managementBaseUrl, options.managementKey, authIndex, options.signal, timeoutMs, "usage"),
-      readClaudeResourceThroughCliproxy(managementBaseUrl, options.managementKey, authIndex, options.signal, timeoutMs, "profile").catch(() => null),
-    ]);
-    const planLabel = profile && profile.status >= 200 && profile.status < 300 ? claudePlanLabel(profile.body) : null;
+    const cacheKey = `${managementBaseUrl}\0${authIndex}`;
+    const cachedPlan = options.metadataCache?.getClaudePlan(cacheKey) ?? null;
+    const [upstream, profile] = cachedPlan !== null
+      ? [await readClaudeResourceThroughCliproxy(managementBaseUrl, options.managementKey, authIndex, options.signal, timeoutMs, "usage"), null]
+      : await Promise.all([
+          readClaudeResourceThroughCliproxy(managementBaseUrl, options.managementKey, authIndex, options.signal, timeoutMs, "usage"),
+          readClaudeResourceThroughCliproxy(managementBaseUrl, options.managementKey, authIndex, options.signal, Math.min(timeoutMs, CLAUDE_PROFILE_MAX_TIMEOUT_MS), "profile").catch(() => null),
+        ]);
+    const fetchedPlan = profile && profile.status >= 200 && profile.status < 300 ? claudePlanLabel(profile.body) : null;
+    if (fetchedPlan !== null) options.metadataCache?.setClaudePlan(cacheKey, fetchedPlan);
+    const planLabel = cachedPlan ?? fetchedPlan;
     if (upstream.status >= 200 && upstream.status < 300) {
       const normalized = normalizeClaudeUsage(upstream.body, account);
       if (hasOkUsage(normalized)) return withClaudePlan(normalized, planLabel);
@@ -649,7 +760,7 @@ async function readCliproxyAccountUsage(
     return usageError(`Cliproxy could not read Grok quota (${upstream.status}).`);
   }
   if (account.provider.toLowerCase() === "antigravity" && authIndex) {
-    const upstream = await readAntigravityUsageThroughCliproxy(managementBaseUrl, options.managementKey, authIndex, options.signal, timeoutMs);
+    const upstream = await readAntigravityUsageThroughCliproxy(managementBaseUrl, options.managementKey, authIndex, options.signal, timeoutMs, options.metadataCache);
     if (upstream.status >= 200 && upstream.status < 300) {
       const normalized = normalizeAntigravityUsage(upstream.body, account, upstream.planLabel);
       if (hasOkUsage(normalized)) return normalized;
@@ -774,10 +885,11 @@ export async function readCliproxyProviderAccountUsages(
 ): Promise<CliproxyProviderAccountUsage[]> {
   if (!accounts.length) return [];
   const authFiles = await readCliproxyAuthFiles(options);
-  return Promise.all(accounts.map(async account => {
+  const authIndex = indexCliproxyAuthFiles(authFiles);
+  return mapWithConcurrency(accounts, CLIPROXY_ACCOUNT_CONCURRENCY, async account => {
     let result: ProviderUsageResult;
     try {
-      const selected = getSelectedCliproxyRecord(authFiles, account);
+      const selected = getSelectedCliproxyRecordFromIndex(authIndex, account);
       result = isUsageResult(selected)
         ? selected
         : await readCliproxyAccountUsage(account, selected, options);
@@ -785,7 +897,7 @@ export async function readCliproxyProviderAccountUsages(
       result = cliproxyQueryError(error, options.signal);
     }
     return { key: cliproxyAccountKey(account), label: usageLabel(account), weight: account.poolWeight ?? 1, result };
-  }));
+  });
 }
 
 export async function readCliproxyProviderUsage(

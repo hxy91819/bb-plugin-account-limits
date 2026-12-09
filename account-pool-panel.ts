@@ -1,4 +1,5 @@
 import { createQuotaReader } from "./sources.js";
+import { mapWithConcurrency } from "./concurrency.js";
 import {
   accountLimitsPanelSnapshotSchema,
   type AccountLimitsPanelReadInput,
@@ -57,6 +58,8 @@ export interface AccountPoolPanelDependencies {
   getResource(resourceId: string, refresh: boolean): Promise<UsageMeasurement>;
 }
 
+const ACCOUNT_POOL_CONCURRENCY = 4;
+
 /** Only consumes public provider-usage.v1 RPCs. Account Pooler owns its cache and credentials. */
 export function createAccountPoolPanelReader(deps: AccountPoolPanelDependencies) {
   const previous = new Map<string, QuotaAccount>();
@@ -66,35 +69,44 @@ export function createAccountPoolPanelReader(deps: AccountPoolPanelDependencies)
       const inventory = await deps.listResources();
       const liveIds = new Set(inventory.resources.map(resource => resource.id));
       for (const id of previous.keys()) if (!liveIds.has(id)) previous.delete(id);
-      const entries: Array<{ provider: string; account: QuotaAccount }> = [];
-      // Bound RPC concurrency; a failed account must not hide other accounts.
-      for (let offset = 0; offset < inventory.resources.length; offset += 3) {
-        entries.push(...await Promise.all(inventory.resources.slice(offset, offset + 3).map(async resource => {
-          const selected = !input.providerIds || input.providerIds.includes(providerId(resource.providerId));
+      const requestedSet = input.providerIds ? new Set(input.providerIds) : null;
+      const entries = new Array<{ provider: string; account: QuotaAccount }>(inventory.resources.length);
+      const toQuery: Array<{ index: number; resource: UsageResourceList["resources"][number] }> = [];
+      for (let index = 0; index < inventory.resources.length; index++) {
+        const resource = inventory.resources[index]!;
+        const selected = !requestedSet || requestedSet.has(providerId(resource.providerId));
+        if (!selected) {
           const cached = previous.get(resource.id);
-          if (!selected && cached) return { provider: resource.providerId, account: cached };
-          let account: QuotaAccount;
-          try {
+          if (cached) {
+            entries[index] = { provider: resource.providerId, account: cached };
+          } else {
             // Unselected resources without a previous observation remain unqueried.
-            if (!selected) {
-              account = { key: resource.id, label: resource.label, weight: 1, updatedAt: null,
-                usage: { status: "error", message: "此账号额度尚未读取。" } };
-            } else {
-              const measurement = await deps.getResource(resource.id, input.force === true);
-              account = {
-                key: resource.id, ...(measurement.accountKey ? { accountKey: measurement.accountKey } : {}), label: measurement.usage.accountEmail ?? resource.label, weight: 1,
-                updatedAt: measurement.observedAt === null ? null : new Date(measurement.observedAt).toISOString(),
-                usage: accountUsage(measurement),
-              };
-            }
-          } catch {
-            account = { key: resource.id, label: resource.label, weight: 1, updatedAt: null,
-              usage: { status: "error", message: "读取此账号的 Account Pooler 额度失败，请重试。" } };
+            const unread: QuotaAccount = { key: resource.id, label: resource.label, weight: 1, updatedAt: null,
+              usage: { status: "error", message: "此账号额度尚未读取。" } };
+            previous.set(resource.id, unread);
+            entries[index] = { provider: resource.providerId, account: unread };
           }
-          previous.set(resource.id, account);
-          return { provider: resource.providerId, account };
-        })));
+        } else {
+          toQuery.push({ index, resource });
+        }
       }
+      // Bound RPC concurrency with a rolling worker pool; a failed account must not hide other accounts.
+      await mapWithConcurrency(toQuery, ACCOUNT_POOL_CONCURRENCY, async ({ index, resource }) => {
+        let account: QuotaAccount;
+        try {
+          const measurement = await deps.getResource(resource.id, input.force === true);
+          account = {
+            key: resource.id, ...(measurement.accountKey ? { accountKey: measurement.accountKey } : {}), label: measurement.usage.accountEmail ?? resource.label, weight: 1,
+            updatedAt: measurement.observedAt === null ? null : new Date(measurement.observedAt).toISOString(),
+            usage: accountUsage(measurement),
+          };
+        } catch {
+          account = { key: resource.id, label: resource.label, weight: 1, updatedAt: null,
+            usage: { status: "error", message: "读取此账号的 Account Pooler 额度失败，请重试。" } };
+        }
+        previous.set(resource.id, account);
+        entries[index] = { provider: resource.providerId, account };
+      });
       const groups = new Map<string, QuotaAccount[]>();
       for (const entry of entries) {
         const group = groups.get(entry.provider) ?? [];

@@ -98,6 +98,7 @@
     "server.ts",
     "host.ts",
     "config.ts",
+    "concurrency.ts",
     "contract.ts",
     "pool.ts",
     "pool-recovery.ts",

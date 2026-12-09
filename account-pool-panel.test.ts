@@ -163,3 +163,23 @@ test("Account Pooler issuer identities flow through resource measurements into n
   const visible = visibleQuota({ machines: [...native.machines, ...pool.machines] }, false)!;
   assert.deepEqual(visible.machines[0]!.providers.map(provider => provider.id), ["codex-l"]);
 });
+
+test("Account Pooler uses rolling concurrency so one slow resource does not block subsequent ones", async () => {
+  const started: string[] = [];
+  let releaseSlow!: () => void;
+  const slowGate = new Promise<void>(resolve => { releaseSlow = resolve; });
+  const reader = createAccountPoolPanelReader({
+    listResources: async () => ({ resources: ["r1", "r2", "r3", "r4", "r5"].map(id => resource(id)) }),
+    getResource: async id => {
+      started.push(id);
+      if (id === "r1") await slowGate;
+      return measurement(10);
+    },
+  });
+  const pending = reader({});
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(started.includes("r5"), "r5 must start while r1 is still pending");
+  releaseSlow();
+  const snapshot = await pending;
+  assert.deepEqual(snapshot.machines[0]!.providers[0]!.accounts.map(account => account.key), ["r1", "r2", "r3", "r4", "r5"]);
+});

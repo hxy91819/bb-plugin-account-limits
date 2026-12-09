@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useRpc } from "@get-bb/plugin-sdk/app";
-import { accountLimitsPanelRpcContract, type AccountLimitsReadInput } from "./contract.js";
+import type { accountLimitsPanelRpcContract, AccountLimitsReadInput } from "./contract.js";
 import type { QuotaUiStore } from "./quota-presentation.js";
 
 const preferenceEvent = "account-limits:preferences";

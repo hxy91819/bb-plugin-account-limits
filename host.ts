@@ -2,7 +2,7 @@ import { config, type AccountLimitsConfig, cliproxyProviderDisplayName, cliproxy
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
 import type { ProviderUsageResult } from "@get-bb/plugin-sdk/provider-bridge";
 import { accountLimitsHostContract, cliproxyUsageSnapshotSchema, type QuotaAccount, type ProviderSnapshot } from "./contract.js";
-import { aggregateCliproxyUsage, cliproxyQueryError, discoverCliproxyAccounts, discoveredCliproxyGroups, readCliproxyManagementKey, readCliproxyProviderAccountUsages, usageError, type CliproxyProviderAccountUsage, type CliproxyUsageAccount, type CliproxyUsageOptions } from "./usage.js";
+import { aggregateCliproxyUsage, cliproxyQueryError, createCliproxyMetadataCache, discoverCliproxyAccounts, discoveredCliproxyGroups, readCliproxyManagementKey, readCliproxyProviderAccountUsages, usageError, type CliproxyProviderAccountUsage, type CliproxyUsageAccount, type CliproxyUsageOptions } from "./usage.js";
 async function enabledCliproxyGroups(
   options: CliproxyUsageOptions,
   providerIds: readonly string[] | undefined,
@@ -62,6 +62,7 @@ export async function readProviderSnapshot(
     managementKey,
     timeoutMs: options.timeoutMs,
     signal: options.signal,
+    metadataCache: options.metadataCache,
   };
   const resolved = groups
     ? { groups, authFiles: query.authFiles }
@@ -93,10 +94,12 @@ export async function readProviderSnapshot(
   return cliproxyUsageSnapshotSchema.parse({ providers });
 }
 
+const hostMetadataCache = createCliproxyMetadataCache();
+
 export default experimental_defineHostEntry({
   contract: accountLimitsHostContract,
   handlers: {
     cliproxyStatus: () => ({ configured: config.cliproxy !== null }),
-    readCliproxyUsage: ({ providerIds }, context) => readProviderSnapshot(undefined, { signal: context.signal }, providerIds),
+    readCliproxyUsage: ({ providerIds }, context) => readProviderSnapshot(undefined, { signal: context.signal, metadataCache: hostMetadataCache }, providerIds),
   },
 });

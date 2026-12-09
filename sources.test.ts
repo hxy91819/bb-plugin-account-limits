@@ -28,3 +28,27 @@ test("source refresh is selected through the adapter registry with its input pre
   assert.equal(result.machines[0]?.source, "cliproxy");
   assert.equal(result.machines[0]?.status, "error");
 });
+
+test("concurrent non-forced reads coalesce while forced reads execute independently", async () => {
+  let reads = 0;
+  let releaseFirst!: () => void;
+  const gate = new Promise<void>(resolve => { releaseFirst = resolve; });
+  const reader = createQuotaReader([
+    { id: "cliproxy", displayName: "CLI Proxy", read: async input => {
+      reads += 1;
+      const callNumber = reads;
+      if (!input.force) await gate;
+      return { machines: [{ id: `m-${callNumber}`, displayName: "Proxy", status: "connected", providers: [], error: null }] };
+    } },
+  ]);
+
+  const first = reader({});
+  const second = reader({});
+  const forced = await reader({ force: true });
+  releaseFirst();
+  const [a, b] = await Promise.all([first, second]);
+
+  assert.equal(reads, 2);
+  assert.equal(a.machines[0]?.id, b.machines[0]?.id);
+  assert.notEqual(forced.machines[0]?.id, a.machines[0]?.id);
+});

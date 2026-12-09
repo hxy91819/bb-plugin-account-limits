@@ -1825,3 +1825,18 @@ test("compact service cards only span full width when their metrics need overvie
   const agyCard = await within(agySlot.container).findByRole("button", { name: "Antigravity (AGY)" });
   assert.ok(agyCard.querySelector('img[data-provider-brand="antigravity"]'));
 });
+
+test("panel stylesheet is injected once in document head across full and compact mounts", async t => {
+  installTestPluginRuntime(); resetLegacyPreferences();
+  const app = await loadPluginApp(() => import("./app.js"));
+  const footer = app.experimentalSidebarFooterItems[0]!;
+  if (footer.kind !== "disclosure") throw new Error("Missing compact panel");
+  const rpc = { readAccountLimits: () => ({ machines: [] }) };
+  const full = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc });
+  const compact = renderSlot(footer, { dismiss() {} }, { rpc });
+  t.after(() => { full.lifecycle.unmount(); compact.lifecycle.unmount(); resetLegacyPreferences(); });
+  await within(full.container).findByText(/暂无已接入的额度来源/u);
+  assert.equal(dom.window.document.head.querySelectorAll("style[data-account-limits-styles]").length, 1);
+  assert.equal(full.container.querySelectorAll("style").length, 0);
+  assert.equal(compact.container.querySelectorAll("style").length, 0);
+});

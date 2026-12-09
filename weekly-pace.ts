@@ -23,8 +23,9 @@ export function isWeeklyBudget(label: string): boolean {
     || /^(Gem|C\/G) 7d$/u.test(label);
 }
 
+const zhNumberFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
 const number = (value: number) => value > 0 && value < 0.1 ? "<0.1"
-  : new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 }).format(value);
+  : zhNumberFormat.format(value);
 const unknown = (reason: string): WeeklyPace => ({ level: "unknown", label: "暂不判断", reason,
   expiringAccounts: [], expiringRemainingPercent: 0 });
 

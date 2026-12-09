@@ -101,11 +101,18 @@ export function createQuotaUiStore() {
             });
             snapshot = { machines: [...machines, ...replacements.values()] };
           }
-          publish({ snapshot, error: null, loading: true });
+          pending = null;
+          publish({ snapshot, error: null, loading: false });
         } catch (reason) {
-          if (current === generation) publish({ ...state, error: reason instanceof Error ? reason.message : "读取账户额度失败。请稍后重试。" });
+          if (current === generation) {
+            pending = null;
+            publish({ ...state, error: reason instanceof Error ? reason.message : "读取账户额度失败。请稍后重试。", loading: false });
+          }
         } finally {
-          if (current === generation) { pending = null; publish({ ...state, loading: false }); }
+          if (current === generation && pending !== null) {
+            pending = null;
+            publish({ ...state, loading: false });
+          }
         }
       });
       return pending;
@@ -309,8 +316,9 @@ export function compactPoolSummaries(provider: AccountLimitsPanelSnapshot["machi
     const compatibleGroups = groups.filter(other => other.typeId === group.typeId);
     const typeAccounts = compatibleGroups.flatMap(other => [...other.accounts]);
     if (!typeAccounts.length) return [];
-    const unassigned = unassignedAccounts + unassignedQuotaFailures(provider.id, accounts.filter(account => !typeAccounts.some(member => member.key === account.key)));
-    const outside = accounts.filter(account => !typeAccounts.some(member => member.key === account.key));
+    const memberKeys = new Set(typeAccounts.map(member => member.key));
+    const outside = accounts.filter(account => !memberKeys.has(account.key));
+    const unassigned = unassignedAccounts + unassignedQuotaFailures(provider.id, outside);
     const failedAccounts = typeAccounts.filter(account => account.usage.status === "error").length
       + unassignedQueryFailures + unassignedQuotaFailures(provider.id, outside, true);
     const unavailableAccounts = typeAccounts.filter(account => account.usage.status !== "ok").length + unassigned - failedAccounts;
