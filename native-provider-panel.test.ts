@@ -212,3 +212,35 @@ test("connected hosts query in parallel and a slow provider does not stall rolli
   assert.deepEqual(snapshot.machines.map(machine => machine.id), ["bb:a", "bb:b"]);
   assert.deepEqual(snapshot.machines[0]!.providers.map(provider => provider.id), ["p1", "p2", "p3", "p4", "p5"]);
 });
+
+test("transient native provider errors retain lastKnown history while auth failures do not", async () => {
+  let now = Date.parse("2026-12-09T10:00:00Z");
+  let mode: "ok" | "error" | "expired" = "ok";
+  const reader = createNativeProviderPanelReader({
+    listHosts: async () => [hosts[0]!],
+    listProviders: async () => [{ id: "acp-agy", displayName: "Antigravity (AGY)", pluginId: "acp-extensions" }],
+    now: () => now,
+    readUsage: async () => ({
+      "acp-agy": mode === "ok"
+        ? ok
+        : mode === "error"
+          ? { status: "error", message: "temporary glitch", accountEmail: null, planLabel: null }
+          : { status: "expired" },
+    }),
+  });
+  const healthy = await reader({});
+  assert.equal(healthy.machines[0]!.providers[0]!.accounts[0]!.lastKnown, undefined);
+
+  mode = "error";
+  now += 5 * 60_000;
+  const failed = await reader({});
+  const failedAccount = failed.machines[0]!.providers[0]!.accounts[0]!;
+  assert.equal(failedAccount.usage.status, "error");
+  assert.equal(failedAccount.lastKnown?.updatedAt, "2026-12-09T10:00:00.000Z");
+  assert.equal(failedAccount.lastKnown?.usage.windows[0]?.usedPercent, 42);
+
+  mode = "expired";
+  const expired = await reader({});
+  assert.equal(expired.machines[0]!.providers[0]!.accounts[0]!.usage.status, "expired");
+  assert.equal(expired.machines[0]!.providers[0]!.accounts[0]!.lastKnown, undefined);
+});
