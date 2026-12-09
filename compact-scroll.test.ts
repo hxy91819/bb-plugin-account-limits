@@ -39,9 +39,11 @@ test("compact content has one continuous host-owned scroll viewport", { skip: !c
     const file = join(directory, "scroll.html");
     await writeFile(file, `<!doctype html><body>${frames}`);
     let port: string | undefined;
-    for (let attempt = 0; attempt < 200; attempt++) {
+    for (let attempt = 0; attempt < 400; attempt++) {
       if (startupError) throw startupError;
       assert.equal(browser.exitCode, null, `Chromium exited before startup: ${diagnostics}`);
+      const fromStderr = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//u.exec(diagnostics)?.[1];
+      if (fromStderr) { port = fromStderr; break; }
       try { port = (await readFile(join(directory, "profile/DevToolsActivePort"), "utf8")).split("\n")[0]; break; }
       catch { await new Promise(resolve => setTimeout(resolve, 50)); }
     }
