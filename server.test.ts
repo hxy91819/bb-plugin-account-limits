@@ -248,3 +248,41 @@ test("SQLite cache serves repeated reads from memory after initial load", async 
     assert.equal(selectProviderCalls, afterWriteCalls);
   } finally { db.close(); }
 });
+
+test("retainQuotaHistory preserves a previously verified planLabel when an ok cached read loses profile metadata", async () => {
+  const cache = createInMemoryPanelCache();
+  let planLabel: string | null = "Team 5x · team_tier_1";
+  const reader = createPanelSnapshotReader({
+    cache,
+    now: () => Date.parse("2026-11-10T00:00:00Z"),
+    listHosts: async () => [{ id: "fictional", name: "Proxy", status: "connected" }],
+    readHost: async () => ({
+      providers: [{
+        id: "cliproxy-claude",
+        displayName: "Claude",
+        usage: { status: "ok", planLabel: null, windows: [] },
+        accounts: [{
+          key: "team-a",
+          label: "member@example.test",
+          weight: 1,
+          usage: {
+            status: "ok",
+            planLabel,
+            windows: [{ label: "Weekly limit", usedPercent: 100, resetsAt: "2026-11-11T00:00:00Z" }],
+          },
+        }],
+      }],
+    }),
+  });
+  const readPlan = async () => {
+    const account = (await reader({ force: true })).machines[0]!.providers[0]!.accounts[0]!;
+    return account.usage.status === "ok" ? account.usage.planLabel : null;
+  };
+  assert.equal(await readPlan(), "Team 5x · team_tier_1");
+  planLabel = "member@example.test (cached)";
+  assert.equal(await readPlan(), "Team 5x · team_tier_1 (cached)");
+  planLabel = null;
+  assert.equal(await readPlan(), "Team 5x · team_tier_1");
+  planLabel = "Ultra";
+  assert.equal(await readPlan(), "Ultra");
+});

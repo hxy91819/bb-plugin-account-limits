@@ -22,7 +22,7 @@ test("eight Claude accounts share a weighted total week, with Team estimates and
   const types = groupProviderAccountTypes("cliproxy-claude", accounts);
   assert.equal(types.length, 1);
   assert.equal(types[0]!.accounts.length, 8);
-  assert.match(types[0]!.label!, /含估算/u);
+  assert.equal(types[0]!.label, null);
   assert.match(types[0]!.note!, /Team.*×5.*估算.*并非官方/u);
   const groups = groupAccountPools("cliproxy-claude", accounts);
   assert.equal(groups.length, 1);
@@ -39,21 +39,24 @@ test("eight Claude accounts share a weighted total week, with Team estimates and
   assert.equal(types[0]!.accounts[0]!.usage.status === "ok" && types[0]!.accounts[0]!.usage.windows.length, 3);
 });
 
-test("missing weeks and unidentified plans stay explicit; session exhaustion still blocks weekly pacing", () => {
+test("same-service Claude accounts stay in one pool even with missing weeks or unidentified plans", () => {
   const known = account("a", "Ultra", 50), missing = account("b", "Team 5x · team_tier_1", 0, false);
   const groups = groupAccountPools("cliproxy-claude", [known, missing, account("c", "Max", 10), account("d", "constructor", 20)]);
-  assert.equal(groups.length, 4);
+  assert.equal(groups.length, 1);
   assert.equal(groups[0]!.kind, "default");
-  assert.equal(groups[1]!.kind, "without-weekly");
+  assert.equal(groups[0]!.accounts.length, 4);
+  assert.match(groups[0]!.note!, /另有 2 个账号套餐未识别，按基础权重 ×1 估算/u);
   const pool = aggregateCliproxyPool(groups[0]!.accounts);
-  assert.ok(pool.status === "ok"); assert.equal(pool.windows[0]!.usedPercent, 50);
-  assert.equal(aggregateCliproxyPool(groups[1]!.accounts).status, "ok");
+  assert.ok(pool.status === "ok");
+  assert.equal(pool.totalAccounts, 4);
+  assert.equal(pool.windows[0]!.accounts, 3);
+  assert.equal(pool.windows[0]!.usedPercent, (10 * 50 + 1 * 10 + 1 * 20) / 12);
   const blocked = account("blocked", "Team 5x · team_tier_1", 20);
   assert.ok(blocked.usage.status === "ok"); blocked.usage.windows[0]!.usedPercent = 100;
   const input = groupAccountPools("cliproxy-claude", [blocked])[0]!.accounts;
   assert.equal(buildWeeklyPace(input, "7d", now).level, "blocked");
-  assert.equal(groupAccountPools("cliproxy-antigravity", [known, missing]).length, 2);
-  assert.equal(groupAccountPools("claude-code", [known, missing]).length, 2);
+  assert.equal(groupAccountPools("cliproxy-antigravity", [known, missing]).length, 1);
+  assert.equal(groupAccountPools("claude-code", [known, missing]).length, 1);
 });
 
 test("configured capacity factors apply consistently without changing the 1/5/10 weekly policy", () => {

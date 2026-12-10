@@ -77,7 +77,7 @@ function accountSourceUsage(usage: QuotaAccount["usage"]): SourceUsage {
 }
 
 /**
- * 官方 Provider Usage 卡片的 Cliproxy 来源：各供应商池资源 + 各账号资源，Claude 按周额度分池。
+ * 官方 Provider Usage 卡片的 Cliproxy 来源：各供应商单一池资源 + 各账号资源。
  * listResources 只读本地 SQLite 缓存（面板/定时刷新写入），不触发 host 查询；
  * getResource 只刷新该资源所属供应商并回写同一份缓存。
  */

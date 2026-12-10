@@ -43,8 +43,7 @@ test("CLI Proxy Claude profile identifies Ultra migration and combines supported
       } };
     });
     assert.deepEqual(groupAccountPools("cliproxy-claude", quotas).map(group => ({ label: group.label, accounts: group.accounts.length })), [
-      { label: "周额度汇总（含估算）", accounts: 6 },
-      { label: "套餐未识别", accounts: 1 },
+      { label: null, accounts: 7 },
     ]);
     assert.deepEqual(quotas.map(account => account.usage.planLabel), ["Pro", "Max 5x", "Ultra", "Team 5x · team_tier_1", "Team 5x · team_tier_2", "Account 5", "Ultra"]);
     assert.deepEqual(quotas.map(account => account.usage.windows[0].usedPercent), [0, 10, 20, 30, 40, 50, 60]);

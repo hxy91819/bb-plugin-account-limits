@@ -62,7 +62,7 @@ const list = (source: ReturnType<typeof createCliproxyUsageSource>) =>
 const get = (source: ReturnType<typeof createCliproxyUsageSource>, resourceId: string, refresh: boolean) =>
   source["provider-usage.v1.getResource"]({ resourceId, refresh });
 
-test("没有全模型周额度的 Claude 账号形成独立池，不影响原池均值和重置时间", async () => {
+test("Claude 所有账号保持在同一池资源中，各窗口按实际报告账号分别统计", async () => {
   const personal = twoAccounts[1]!;
   assert.equal(personal.usage.status, "ok");
   if (personal.usage.status !== "ok") return;
@@ -79,26 +79,19 @@ test("没有全模型周额度的 Claude 账号形成独立池，不影响原池
   const resources = await list(source);
   assert.ok(usageResourceListSchema.safeParse(resources).success);
   assert.deepEqual(resources.resources.filter(resource => resource.id.startsWith("pool:")).map(resource => resource.id), [
-    "pool:claude", "pool:claude:without-weekly",
+    "pool:claude",
   ]);
-  const regular = await get(source, "pool:claude", false);
-  const withoutWeekly = await get(source, "pool:claude:without-weekly", false);
-  assert.ok(usageMeasurementSchema.safeParse(regular).success);
-  assert.ok(usageMeasurementSchema.safeParse(withoutWeekly).success);
-  assert.equal(regular.usage.status, "ok");
-  assert.equal(withoutWeekly.usage.status, "ok");
-  if (regular.usage.status !== "ok" || withoutWeekly.usage.status !== "ok") return;
-  assert.equal(regular.usage.planLabel, "1/1 账号");
-  assert.equal(withoutWeekly.usage.planLabel, "2/2 账号");
-  assert.deepEqual(regular.usage.windows.map(window => [window.id, window.usedPercent, window.resetsAt]), [
-    ["5h", 20, "2026-10-05T08:00:00.000Z"], ["7d", 40, null],
-  ]);
-  assert.deepEqual(withoutWeekly.usage.windows.map(window => [window.id, window.usedPercent, window.resetsAt]), [
-    ["5h", 60, "2026-10-05T05:00:00.000Z"], ["scoped", 30, null],
+  const combined = await get(source, "pool:claude", false);
+  assert.ok(usageMeasurementSchema.safeParse(combined).success);
+  assert.equal(combined.usage.status, "ok");
+  if (combined.usage.status !== "ok") return;
+  assert.equal(combined.usage.planLabel, "3/3 账号");
+  assert.deepEqual(combined.usage.windows.map(window => [window.id, window.usedPercent, window.resetsAt]), [
+    ["5h", 40, "2026-10-05T05:00:00.000Z"], ["7d", 40, null], ["scoped", 30, null],
   ]);
 });
 
-test("Claude 刷新后按新窗口换池，消失的独立池资源要求重新列举", async () => {
+test("Claude 刷新后保持单一稳定池资源并更新窗口", async () => {
   const initial = [{ key: "team", label: "Team", weight: 1, usage: { status: "ok" as const, planLabel: null,
     windows: [{ label: "5-hour limit", usedPercent: 25, resetsAt: null }] } }];
   const { source, calls } = makeSource({
@@ -108,17 +101,14 @@ test("Claude 刷新后按新窗口换池，消失的独立池资源要求重新�
     } }])] }),
   });
   assert.deepEqual((await list(source)).resources.filter(resource => resource.id.startsWith("pool:")).map(resource => resource.id), [
-    "pool:claude:without-weekly",
+    "pool:claude",
   ]);
-  await assert.rejects(() => get(source, "pool:claude", false), /no longer exists/);
-  const initialPool = await get(source, "pool:claude:without-weekly", false);
+  const initialPool = await get(source, "pool:claude", false);
   assert.equal(initialPool.usage.status, "ok");
-  await assert.rejects(() => get(source, "pool:claude:without-weekly", true), /no longer exists/);
+  const refreshed = await get(source, "pool:claude", true);
   assert.deepEqual(calls, [{ hostId: "host-local", providerIds: ["cliproxy-claude"] }]);
-  assert.deepEqual((await list(source)).resources.filter(resource => resource.id.startsWith("pool:")).map(resource => resource.id), ["pool:claude"]);
-  const regular = await get(source, "pool:claude", false);
-  assert.equal(regular.usage.status, "ok");
-  if (regular.usage.status === "ok") assert.equal(regular.usage.windows.find(window => window.id === "7d")?.usedPercent, 60);
+  assert.equal(refreshed.usage.status, "ok");
+  if (refreshed.usage.status === "ok") assert.equal(refreshed.usage.windows.find(window => window.id === "7d")?.usedPercent, 60);
   assert.equal((await get(source, "account:claude:team", false)).usage.status, "ok");
   await assert.rejects(() => get(source, "pool:claude:unknown", false), /no longer exists/);
   await assert.rejects(() => get(source, "pool:codex:without-weekly", false), /no longer exists/);
@@ -263,26 +253,25 @@ test("池内全部账号失败时池资源返回 error 而非 0", async () => {
   assert.equal(measurement.observedAt, null);
 });
 
-test("typed pool resources keep stable IDs, isolated denominators and unchanged account resources", async () => {
+test("same-provider accounts form one stable pool resource while retaining account resources", async () => {
   const make = (key: string, planLabel: string, used: number, weight = 1) => ({ key, label: key, weight,
     usage: { status: "ok" as const, planLabel, windows: [{ label: "Weekly limit", usedPercent: used, resetsAt: null }] } });
   const ultra = [make("u1", "Google AI Ultra", 80), make("u2", "Google AI Ultra", 100)];
-  const pro = make("p1", "Google AI Pro", 5, 100);
+  const pro = make("p1", "Google AI Pro", 5, 1);
   const { source, store } = makeSource({ enabled: ["cliproxy-antigravity"], cached: [{ ...provider([...ultra, pro]), id: "cliproxy-antigravity", displayName: "Gemini", updatedAtMs: 10 }] });
   const resources = (await list(source)).resources;
   const pools = resources.filter(r => r.id.startsWith("pool:"));
-  assert.equal(pools.length, 2);
-  const ultraId = pools.find(r => r.label.includes("Ultra"))!.id;
-  const proId = pools.find(r => r.label.includes("Pro"))!.id;
-  for (const [id, expected] of [[ultraId, 90], [proId, 5]] as const) {
-    const result = await get(source, id, false); assert.equal(result.usage.status, "ok");
-    if (result.usage.status === "ok") assert.equal(result.usage.windows[0]!.usedPercent, expected);
-  }
-  await assert.rejects(() => get(source, "pool:antigravity", false), /no longer exists/u);
+  assert.equal(pools.length, 1);
+  assert.equal(pools[0]!.id, "pool:antigravity");
+  const result = await get(source, "pool:antigravity", false);
+  assert.equal(result.usage.status, "ok");
+  if (result.usage.status === "ok") assert.equal(result.usage.windows[0]!.usedPercent, (80 + 100 + 5) / 3);
   assert.deepEqual(resources.filter(r => r.id.startsWith("account:")).map(r => r.id), ["account:antigravity:u1", "account:antigravity:u2", "account:antigravity:p1"]);
   store.get("host-local")!.providers[0]!.accounts = [pro];
-  assert.equal((await list(source)).resources.filter(r => r.id.startsWith("pool:"))[0]!.id, proId);
-  await assert.rejects(() => get(source, ultraId, false), /no longer exists/u);
+  assert.equal((await list(source)).resources.filter(r => r.id.startsWith("pool:"))[0]!.id, "pool:antigravity");
+  const updated = await get(source, "pool:antigravity", false);
+  assert.equal(updated.usage.status, "ok");
+  if (updated.usage.status === "ok") assert.equal(updated.usage.windows[0]!.usedPercent, 5);
 });
 
 test("Claude weekly resource uses the same capacity ratios and estimate notice as the dashboard", async () => {
@@ -298,7 +287,7 @@ test("Claude weekly resource uses the same capacity ratios and estimate notice a
   const resources = (await list(source)).resources;
   const pools = resources.filter(r => r.id.startsWith("pool:"));
   assert.equal(pools.length, 1);
-  assert.match(pools[0]!.label, /含估算/u);
+  assert.equal(pools[0]!.label, "池 · Claude");
   const measured = await get(source, pools[0]!.id, false);
   assert.ok(usageMeasurementSchema.safeParse(measured).success);
   assert.ok(measured.usage.status === "ok");
@@ -337,16 +326,15 @@ test("public weighted pools cannot claim completeness from identity fallback his
   assert.equal((await get(source, "pool:claude:claude-weighted-weekly", false)).usage.status, "error");
 });
 
-test("historical 5h-only Claude query failures do not invalidate the separate full-week resource", async () => {
+test("public pool usage reports unknown when any Claude account in the single pool fails", async () => {
   const full: SnapshotProvider["accounts"][number] = { key: "full", label: "Full", weight: 1,
     usage: { status: "ok", planLabel: "Ultra", windows: [{ label: "Weekly limit", usedPercent: 40, resetsAt: null }] } };
   const limited: SnapshotProvider["accounts"][number] = { key: "limited", label: "Limited", weight: 1,
     usage: { status: "error", message: "quota unavailable" }, lastKnown: { updatedAt: "2026-11-10T00:00:00Z",
       usage: { status: "ok", planLabel: "Ultra", windows: [{ label: "5-hour limit", usedPercent: 10, resetsAt: null }] } } };
   const { source } = makeSource({ cached: [{ ...provider([full, limited]), updatedAtMs: 42 }] });
-  const ids = (await list(source)).resources.map(resource => resource.id);
-  assert.ok(ids.includes("pool:claude:claude-weighted-weekly:without-weekly"));
+  const ids = (await list(source)).resources.filter(resource => resource.id.startsWith("pool:")).map(resource => resource.id);
+  assert.deepEqual(ids, ["pool:claude:claude-weighted-weekly"]);
   const usage = (await get(source, "pool:claude:claude-weighted-weekly", false)).usage;
-  assert.equal(usage.status, "ok");
-  if (usage.status === "ok") assert.equal(usage.windows[0]?.usedPercent, 40);
+  assert.equal(usage.status, "error");
 });

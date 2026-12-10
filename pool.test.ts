@@ -11,7 +11,7 @@ function failing(key: string): QuotaAccount {
   return { key, label: key, weight: 1, usage: { status: "error", message: "query failed" } };
 }
 
-test("Claude 根据全模型周窗口分池，模型周额度不算全模型周额度，查询失败不误分", () => {
+test("Claude 所有账号保持在同一资源池，各窗口按实际报告账号分别汇总", () => {
   const accounts = [
     account("weekly-zero", 1, [{ label: "Weekly limit", usedPercent: 0, resetsAt: null }]),
     account("scoped", 1, [{ label: "Weekly scoped limit", usedPercent: 30, resetsAt: null }]),
@@ -21,14 +21,13 @@ test("Claude 根据全模型周窗口分池，模型周额度不算全模型周�
   ];
   const groups = groupAccountPools("claude", accounts);
   assert.deepEqual(groups.map(group => [group.id, group.accounts.map(account => account.key)]), [
-    ["default", ["weekly-zero", "failed", "empty"]],
-    ["without-weekly", ["scoped", "cached-opus", "session-only"]],
+    ["default", ["weekly-zero", "scoped", "cached-opus", "session-only", "failed", "empty"]],
   ]);
   assert.deepEqual(groupAccountPools("claude-code", accounts), groups);
   const otherProvider = groupAccountPools("codex", accounts);
   assert.equal(otherProvider.length, 1);
   assert.deepEqual(otherProvider[0]?.accounts.map(account => account.key), accounts.map(account => account.key));
-  assert.deepEqual(groupAccountPools("claude", [accounts[1]!, accounts[2]!]).map(group => group.id), ["without-weekly"]);
+  assert.deepEqual(groupAccountPools("claude", [accounts[1]!, accounts[2]!]).map(group => group.id), ["default"]);
 });
 
 test("池聚合按权重合成已用百分比并保留最早重置时间", () => {
@@ -96,18 +95,18 @@ test("窗口归一化覆盖分组前缀与非标准窗口", () => {
   assert.deepEqual(normalizeCliproxyWindow("Claude and GPT models: Weekly limit"), { id: "C/G 7d", kind: "custom", label: "C/G 7d" });
 });
 
-test("different subscription tiers form independent stable pools before weighting", () => {
+test("same-provider accounts merge into one pool regardless of plan labels", () => {
   const make = (key: string, planLabel: string | null, usedPercent: number, weight = 1) => ({ ...account(key, weight, [{ label: "Weekly limit", usedPercent, resetsAt: null }]), usage: { status: "ok" as const, planLabel, windows: [{ label: "Weekly limit", usedPercent, resetsAt: null }] } });
-  const accounts = [make("ultra-a", "Google AI Ultra", 90), make("ultra-b", " google  ai ultra ", 100, 3), make("pro", "Google AI Pro", 5, 100), make("unknown", null, 50)];
+  const accounts = [make("ultra-a", "Google AI Ultra", 90), make("ultra-b", " google  ai ultra ", 100, 3), make("pro", "Google AI Pro", 5, 1), make("unknown", null, 50)];
   const groups = groupAccountPools("cliproxy-antigravity", accounts);
-  assert.deepEqual(groups.map(group => group.accounts.map(account => account.key)), [["ultra-a", "ultra-b"], ["pro"], ["unknown"]]);
-  const ultra = aggregateCliproxyPool(groups[0]!.accounts);
-  assert.ok(ultra.status === "ok"); assert.equal(ultra.windows[0]!.usedPercent, 97.5);
-  assert.equal(groupAccountPools("cliproxy-antigravity", [accounts[2]!])[0]!.id, groups[1]!.id);
-  assert.deepEqual(groupAccountPools("account-pool:codex", [make("plus-account", "Plus", 80), make("pro-account", "Pro", 10)]).map(group => group.accounts.length), [1, 1]);
+  assert.deepEqual(groups.map(group => group.accounts.map(account => account.key)), [["ultra-a", "ultra-b", "pro", "unknown"]]);
+  const pool = aggregateCliproxyPool(groups[0]!.accounts);
+  assert.ok(pool.status === "ok"); assert.equal(pool.windows[0]!.usedPercent, (90 + 300 + 5 + 50) / 6);
+  assert.equal(groupAccountPools("cliproxy-antigravity", [accounts[2]!])[0]!.id, groups[0]!.id);
+  assert.deepEqual(groupAccountPools("account-pool:codex", [make("plus-account", "Plus", 80), make("pro-account", "Pro", 10)]).map(group => group.accounts.length), [2]);
 });
 
-test("unknown identity labels and failures stay separate from known tiers; Claude weekly subgroups stay tier-local", () => {
+test("unknown identity labels and failures stay in the same provider pool without mutating raw input", () => {
   const make = (key: string, planLabel: string | null, weekly: boolean) => ({ ...account(key, 1, []), usage: { status: "ok" as const, planLabel, windows: [
     { label: weekly ? "Weekly limit" : "Weekly scoped limit", usedPercent: 30, resetsAt: null },
   ] } });
@@ -115,13 +114,12 @@ test("unknown identity labels and failures stay separate from known tiers; Claud
   const raw = structuredClone(data);
   const groups = groupAccountPools("claude", data);
   assert.deepEqual(groups.map(g => [g.kind, g.accounts.map(a => a.key)]), [
-    ["default", ["pro-week"]], ["without-weekly", ["pro-scoped"]], ["without-weekly", ["team-scoped"]], ["default", ["unknown", "failed"]],
+    ["default", ["pro-week", "pro-scoped", "team-scoped", "unknown", "failed"]],
   ]);
   assert.deepEqual(data, raw);
-  assert.equal(new Set(groups.map(g => g.id)).size, 4);
 });
 
-test("failed Claude accounts retain historical weekly-availability groups without using historical quota", () => {
+test("failed Claude accounts stay in the single pool without using historical quota", () => {
   const full = { ...account("full", 1, [{ label: "Weekly limit", usedPercent: 40, resetsAt: null }]),
     usage: { status: "ok" as const, planLabel: "Ultra", windows: [{ label: "Weekly limit", usedPercent: 40, resetsAt: null }] } };
   const limited: QuotaAccount = { key: "limited", label: "Limited", weight: 1, usage: { status: "error", message: "unavailable" },
@@ -129,13 +127,13 @@ test("failed Claude accounts retain historical weekly-availability groups withou
       windows: [{ label: "5-hour limit", usedPercent: 10, resetsAt: null }] } } };
   const groups = groupAccountPools("cliproxy-claude", [full, limited]);
   assert.deepEqual(groups.map(group => [group.kind, group.accounts.map(account => account.key)]), [
-    ["default", ["full"]], ["without-weekly", ["limited"]],
+    ["default", ["full", "limited"]],
   ]);
   const current = aggregateCliproxyPool(groups[0]!.accounts);
   assert.equal(current.status, "ok");
   if (current.status === "ok") {
-    assert.equal(current.totalAccounts, 1);
+    assert.equal(current.totalAccounts, 2);
+    assert.equal(current.windows[0]?.accounts, 1);
     assert.equal(current.windows[0]?.usedPercent, 40);
   }
-  assert.equal(aggregateCliproxyPool(groups[1]!.accounts).status, "error");
 });

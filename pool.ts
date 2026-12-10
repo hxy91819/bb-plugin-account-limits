@@ -1,7 +1,7 @@
 import type { QuotaAccount } from "./contract.js";
 
 /**
- * 池级聚合：按来源内兼容套餐及 Claude 总周窗口可用性分组；官方 Claude 周汇总有显式容量策略。
+ * 池级聚合：同一供应商的账号合并为一个资源池；官方 Claude 周汇总带显式容量权重策略。
  * server（Provider Usage 来源）和 app（“账户额度”池视图）共用，保持纯函数、不引 Node API。
  */
 
@@ -110,17 +110,21 @@ function claudeWeeklyCapacity(account: QuotaAccount): { weight: number; estimate
 
 const CLAUDE_WEEKLY_POOL = "claude-weighted-weekly";
 
-/** Source-local exception to tier grouping; retains every raw account/window. */
+/** Same-service accounts stay in one pool; Claude applies explicit weekly capacity weights. */
 export function groupProviderAccountTypes(providerId: string, accounts: readonly QuotaAccount[]): AccountPoolType[] {
   if (providerId !== "cliproxy-claude") return groupAccountTypes(accounts);
   const known = accounts.filter(account => claudeWeeklyCapacity(account) !== null);
   if (!known.length) return groupAccountTypes(accounts);
   const estimated = known.filter(account => claudeWeeklyCapacity(account)!.estimated);
   const multipliers = [...new Set(estimated.map(account => claudeWeeklyCapacity(account)!.weight))].sort((a, b) => a - b);
-  return [{ id: CLAUDE_WEEKLY_POOL, label: estimated.length ? "周额度汇总（含估算）" : "周额度加权汇总", accounts: known,
-    note: `周权重：Pro ×1、Max ×5、Ultra（原 Max 20x）×10。${estimated.length ? `Team 按账号报告倍率 ${multipliers.map(weight => `×${weight}`).join(" / ")} 估算（${estimated.length} 个账号），并非官方周额度比例。` : ""}仅合并全模型周额度；5h 和模型上限见账号明细。`,
-  }, ...groupAccountTypes(accounts.filter(account => claudeWeeklyCapacity(account) === null)).filter(group => group.accounts.length > 0)
-    .map(group => ({ ...group, label: group.label ?? "套餐未识别" }))];
+  const unknownOk = accounts.filter(account => account.usage.status === "ok" && claudeWeeklyCapacity(account) === null);
+  const parts = [
+    "周权重：Pro ×1、Max ×5、Ultra（原 Max 20x）×10。",
+    ...(estimated.length ? [`Team 按账号报告倍率 ${multipliers.map(weight => `×${weight}`).join(" / ")} 估算（${estimated.length} 个账号），并非官方周额度比例。`] : []),
+    ...(unknownOk.length ? [`另有 ${unknownOk.length} 个账号套餐未识别，按基础权重 ×1 估算。`] : []),
+    "仅合并全模型周额度；5h 和模型上限见账号明细。",
+  ];
+  return [{ id: CLAUDE_WEEKLY_POOL, label: null, accounts, note: parts.join("") }];
 }
 
 /** Computed pool inputs; never stored in a source snapshot/cache. */
@@ -128,22 +132,9 @@ export interface PoolAccount extends QuotaAccount {
   poolWindowIds?: readonly string[];
 }
 
-/** A display label equal to an account identity is not subscription metadata. */
+/** Keep every account of the same provider together in a single pool. */
 export function groupAccountTypes(accounts: readonly QuotaAccount[]): AccountPoolType[] {
-  const types = new Map<string, { id: string; label: string | null; accounts: QuotaAccount[] }>();
-  for (const account of accounts) {
-    const label = verifiedAccountPlan(account);
-    const id = label ? `type-${encodeURIComponent(label.toLowerCase())}` : "default";
-    let group = types.get(id);
-    if (!group) { group = { id, label, accounts: [] }; types.set(id, group); }
-    group.accounts.push(account);
-  }
-  if (!accounts.length) return [{ id: "default", label: null, accounts }];
-  const groups = [...types.values()];
-  if (groups.some(group => group.label !== null)) {
-    for (const group of groups) if (group.label === null) group.label = "套餐未识别";
-  }
-  return groups;
+  return [{ id: "default", label: null, accounts }];
 }
 
 export interface AccountPoolGroup extends AccountPoolType {
@@ -153,36 +144,27 @@ export interface AccountPoolGroup extends AccountPoolType {
   kind: "default" | "without-weekly";
 }
 
-/** Provider-aware capacity groups retain Claude's weekly-availability split. */
+/** One resource pool per provider; Claude weekly pooling filters to all-model weekly windows. */
 export function groupAccountPools(providerId: string, accounts: readonly QuotaAccount[]): AccountPoolGroup[] {
-  const claude = ["claude", "claude-code", "cliproxy-claude", "account-pool:claude-code"].includes(providerId);
-  return groupProviderAccountTypes(providerId, accounts).flatMap(type => {
-    const regular: QuotaAccount[] = [];
-    const withoutWeekly: QuotaAccount[] = [];
-    for (const account of type.accounts) {
-      const usage = account.usage.status === "ok" ? account.usage : account.lastKnown?.usage;
-      const missingWeekly = claude && usage?.status === "ok" && usage.windows.length > 0
-        && !usage.windows.some(window => normalizeCliproxyWindow(window.label).id === "7d");
-      (missingWeekly ? withoutWeekly : regular).push(account);
-    }
-    const group = (kind: AccountPoolGroup["kind"], members: readonly QuotaAccount[], suffix: string | null): AccountPoolGroup => ({
-      id: kind === "default" ? type.id : type.id === "default" ? "without-weekly" : `${type.id}:without-weekly`,
-      kind, typeId: type.id, typeLabel: type.label,
-      label: [type.label, suffix].filter(Boolean).join(" · ") || null,
-      ...(type.note ? { note: type.note } : {}),
-      accounts: type.id === CLAUDE_WEEKLY_POOL ? members.map(account => ({ ...account,
-        weight: claudeWeeklyCapacity(account)!.weight * (Number.isFinite(account.weight) && account.weight > 0 ? account.weight : 1),
+  return groupProviderAccountTypes(providerId, accounts).map(type => ({
+    id: type.id,
+    kind: "default",
+    typeId: type.id,
+    typeLabel: type.label,
+    label: type.label,
+    ...(type.note ? { note: type.note } : {}),
+    accounts: type.id === CLAUDE_WEEKLY_POOL ? type.accounts.map(account => {
+      const capacity = claudeWeeklyCapacity(account);
+      const baseWeight = Number.isFinite(account.weight) && account.weight > 0 ? account.weight : 1;
+      return {
+        ...account,
+        weight: (capacity?.weight ?? 1) * baseWeight,
         poolWindowIds: account.usage.status === "ok" ? account.usage.windows
           .filter(window => normalizeCliproxyWindow(window.label).id === "7d")
           .map(window => window.id ?? "7d") : [],
-      })) : members,
-    });
-    if (!withoutWeekly.length) return [group("default", type.accounts, null)];
-    return [
-      ...(regular.length ? [group("default", regular, "含全模型周额度")] : []),
-      group("without-weekly", withoutWeekly, "未报告全模型周额度"),
-    ];
-  });
+      };
+    }) : type.accounts,
+  }));
 }
 
 /** 只统计 status=ok 的账号；没有任何 ok 账号时返回 error，绝不显示 0 用量。 */

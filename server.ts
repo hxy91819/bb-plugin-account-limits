@@ -14,6 +14,7 @@ import {
 import { createCliproxyUsageSource } from "./usage-source.js";
 import { usageFetchMethod, usageListMethod, usageSourceRpcContract } from "./usage-source-contract.js";
 import { createAccountPoolPanelReader } from "./account-pool-panel.js";
+import { verifiedAccountPlan } from "./pool.js";
 
 export const CLIPROXY_USAGE_CACHE_MAX_AGE_MS = 30 * 60 * 1000;
 export const CLIPROXY_USAGE_REFRESH_SCHEDULE_NAME = "refresh-cliproxy-usage";
@@ -56,7 +57,7 @@ function cachedProviders(providers: ProviderSnapshot["providers"], updatedAtMs: 
   return providers.map(provider => ({ ...provider, updatedAtMs }));
 }
 
-/** Preserve history per host/provider/account, never substitute it for a current measurement. */
+/** Preserve history and verified plan labels per host/provider/account, never substituting old quota. */
 function retainQuotaHistory(providers: ProviderSnapshot["providers"], previous: CachedProvider[]): ProviderSnapshot["providers"] {
   if (previous.length === 0) return providers;
   const previousById = new Map(previous.map(candidate => [candidate.id, candidate]));
@@ -65,8 +66,14 @@ function retainQuotaHistory(providers: ProviderSnapshot["providers"], previous: 
     if (!oldProvider) return provider;
     const oldAccountsByKey = new Map(oldProvider.accounts.map(candidate => [candidate.key, candidate]));
     return { ...provider, accounts: provider.accounts.map(account => {
-      if (account.usage.status === "ok") return account;
       const old = oldAccountsByKey.get(account.key);
+      if (account.usage.status === "ok") {
+        if (verifiedAccountPlan(account) !== null || !old) return account;
+        const oldPlan = verifiedAccountPlan(old);
+        if (!oldPlan) return account;
+        const cached = / \(cached\)$/iu.test(account.usage.planLabel ?? "");
+        return { ...account, usage: { ...account.usage, planLabel: cached ? `${oldPlan} (cached)` : oldPlan } };
+      }
       const lastKnown = old?.usage.status === "ok" && old.usage.windows.length
         ? { usage: old.usage, updatedAt: old.updatedAt ?? new Date(oldProvider.updatedAtMs).toISOString() }
         : old?.lastKnown;

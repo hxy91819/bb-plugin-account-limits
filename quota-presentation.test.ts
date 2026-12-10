@@ -264,16 +264,15 @@ test("quota percentages distinguish small values from exact zero and full capaci
   }
 });
 
-test("missing Claude weeks are marked within their own tier and never hidden by another tier", () => {
+test("missing Claude weeks are marked inside the single provider pool", () => {
   const provider = snapshot().machines[0]!.providers[0]!; provider.id = "cliproxy-claude";
   const make = (key: string, planLabel: string, weekly: boolean) => ({ key, label: key, weight: 1,
     usage: { status: "ok" as const, planLabel, windows: [{ label: weekly ? "Weekly limit" : "Weekly scoped limit", usedPercent: 30, resetsAt: null }] } });
   provider.accounts = [make("pro-weekly", "Pro", true), make("pro-scoped", "Pro", false), make("team-scoped", "Team", false)];
   const metrics = compactPoolSummaries(provider, Date.now());
-  assert.equal(metrics.length, 2);
+  assert.equal(metrics.length, 1);
   assert.equal(metrics[0]!.usedPercent, 30); assert.equal(metrics[0]!.partial, true);
-  assert.match(metrics[0]!.detail, /覆盖 1\/2/u); assert.match(metrics[0]!.detail, /1 个账号未返回/u);
-  assert.equal(metrics[1]!.usedPercent, null); assert.match(metrics[1]!.detail, /Team/u);
+  assert.match(metrics[0]!.detail, /覆盖 1\/3/u); assert.match(metrics[0]!.detail, /2 个账号未返回/u);
 });
 
 test("pool formatting retains one decimal without changing account display or raw values", () => {
@@ -324,7 +323,7 @@ test("pool reminders use capacity weights and emit once per pool threshold, neve
   assert.match(weighted(poolAlertSnapshot([100, 74], { weights: [1, 3] }))[0]!.title, /80.5%/u);
 });
 
-test("pool notification identities isolate tiers, model families and sources", () => {
+test("pool notification identities isolate model families and sources within one provider pool", () => {
   const data = poolAlertSnapshot([79, 79, 79], { plans: ["Google AI Ultra", "Google AI Ultra", "Google AI Pro"] });
   const provider = data.machines[0]!.providers[0]!;
   provider.id = "cliproxy-antigravity"; provider.displayName = "Gemini";
@@ -335,17 +334,17 @@ test("pool notification identities isolate tiers, model families and sources", (
   const track = createQuotaAlertTracker(); track(data);
   const first = provider.accounts[0]!.usage, second = provider.accounts[1]!.usage, pro = provider.accounts[2]!.usage;
   if (first.status !== "ok" || second.status !== "ok" || pro.status !== "ok") throw new Error("Fixture");
-  first.windows[0]!.usedPercent = 81; second.windows[0]!.usedPercent = 81;
-  pro.windows[1]!.usedPercent = 96;
+  first.windows[0]!.usedPercent = 82; second.windows[0]!.usedPercent = 82; pro.windows[0]!.usedPercent = 82;
+  first.windows[1]!.usedPercent = 96; second.windows[1]!.usedPercent = 96; pro.windows[1]!.usedPercent = 96;
   const alerts = track(data);
   assert.equal(alerts.length, 2);
-  assert.ok(alerts.some(a => /Google AI Ultra.*Gem.*81%/u.test(a.title)));
-  assert.ok(alerts.some(a => /Google AI Pro.*C\/G.*96%/u.test(a.title)));
+  assert.ok(alerts.some(a => /Gem.*82%.*3 个账号汇总/u.test(a.title)));
+  assert.ok(alerts.some(a => /C\/G.*96%.*3 个账号汇总/u.test(a.title)));
   const other = structuredClone(data.machines[0]!); other.source = "cliproxy"; other.id = "other";
   data.machines.push(other); track(data); // A newly seen resource pool seeds quietly.
   other.providers[0]!.accounts.forEach(a => { if (a.usage.status === "ok") a.usage.windows.forEach(w => { w.usedPercent = 100; }); });
   const independent = track(data);
-  assert.equal(independent.length, 3);
+  assert.equal(independent.length, 1);
   assert.ok(independent.every(a => JSON.parse(a.key).includes("other")));
 });
 
@@ -402,7 +401,7 @@ test("pool history migrates quietly from account alerts and deduplicates across 
   assert.equal(secondPage(poolAlertSnapshot([96, 96])).length, 0);
 });
 
-test("Claude total-week and missing-week model-cap pools keep separate reminder denominators", () => {
+test("partial Claude pool windows with missing total-week accounts do not emit incomplete pool alerts", () => {
   const data = poolAlertSnapshot([79, 79]); const provider = data.machines[0]!.providers[0]!;
   provider.id = "cliproxy-claude"; provider.displayName = "Claude";
   const cap = { label: "Weekly scoped limit", usedPercent: 79, resetsAt: null };
@@ -411,10 +410,7 @@ test("Claude total-week and missing-week model-cap pools keep separate reminder 
   const track = createQuotaAlertTracker(); track(data);
   for (const account of provider.accounts.slice(0, 2)) if (account.usage.status === "ok") account.usage.windows[0]!.usedPercent = 85;
   cap.usedPercent = 96;
-  const alerts = track(data);
-  assert.equal(alerts.length, 2);
-  assert.ok(alerts.some(a => /含全模型周额度.*周额度 已用 85%.*2 个账号汇总/u.test(a.title)));
-  assert.ok(alerts.some(a => /未报告全模型周额度.*Fable 周上限 已用 96%.*1 个账号汇总/u.test(a.title)));
+  assert.equal(track(data).length, 0);
 });
 
 test("a typed account losing quota cannot shrink its old pool into an individual alert", () => {
@@ -551,7 +547,7 @@ test("compactPoolSummaries accurately reflects reporting, total, and missing-wee
   assert.equal(weekSummary.missingWeeklyAccounts, 1);
   assert.equal(weekSummary.partial, true);
 
-  // 2. 跨套餐覆盖隔离
+  // 2. 同服务所有套餐合并到单一汇总池
   claudeProvider.accounts = [
     { key: "pro-1", label: "pro-1", weight: 1, usage: { status: "ok" as const, planLabel: "Pro", windows: [{ label: "Weekly limit", usedPercent: 40, resetsAt: null }] } },
     { key: "pro-2", label: "pro-2", weight: 1, usage: { status: "ok" as const, planLabel: "Pro", windows: [{ label: "Weekly limit", usedPercent: 60, resetsAt: null }] } },
@@ -559,22 +555,15 @@ test("compactPoolSummaries accurately reflects reporting, total, and missing-wee
     { key: "team-2", label: "team-2", weight: 1, usage: { status: "ok" as const, planLabel: "Team", windows: [{ label: "Weekly limit", usedPercent: 50, resetsAt: null }] } },
     { key: "team-3", label: "team-3", weight: 1, usage: { status: "ok" as const, planLabel: "Team", windows: [{ label: "Weekly scoped limit", usedPercent: 20, resetsAt: null }] } },
   ];
-  const tierSummaries = compactPoolSummaries(claudeProvider, now);
-  assert.equal(tierSummaries.length, 2);
-  const proSummary = tierSummaries.find(s => s.key.startsWith("claude-weighted-weekly:"))!;
-  const teamSummary = tierSummaries.find(s => s.key.startsWith("type-team:"))!;
-  assert.ok(proSummary);
-  assert.ok(teamSummary);
-  assert.equal(proSummary.reportingAccounts, 2);
-  assert.equal(proSummary.totalAccounts, 2);
-  assert.equal(proSummary.missingWeeklyAccounts, 0);
-  assert.equal(proSummary.partial, false);
-  assert.equal(proSummary.usedPercent, 50);
-  assert.equal(teamSummary.reportingAccounts, 2);
-  assert.equal(teamSummary.totalAccounts, 3);
-  assert.equal(teamSummary.missingWeeklyAccounts, 1);
-  assert.equal(teamSummary.partial, true);
-  assert.equal(teamSummary.usedPercent, 40);
+  const combinedSummaries = compactPoolSummaries(claudeProvider, now);
+  assert.equal(combinedSummaries.length, 1);
+  const combined = combinedSummaries[0]!;
+  assert.ok(combined.key.startsWith("claude-weighted-weekly:"));
+  assert.equal(combined.reportingAccounts, 4);
+  assert.equal(combined.totalAccounts, 5);
+  assert.equal(combined.missingWeeklyAccounts, 1);
+  assert.equal(combined.partial, true);
+  assert.equal(combined.usedPercent, 45);
 
   // 3. 模型族覆盖隔离
   const antiProvider = snapshot().machines[0]!.providers[0]!;
@@ -708,7 +697,7 @@ test("identity fallback plan labels cannot shrink a weighted Claude pool when th
 test("Codex summaries name minute-based monthly windows and retain unknown meaning", () => {
   const provider = snapshot().machines[0]!.providers[0]!;
   provider.accounts[0]!.usage = { status: "ok", planLabel: "Free", windows: [{ label: "43200-minute limit", usedPercent: 20, resetsAt: null }] };
-  assert.equal(compactServiceSummaries(provider, Date.now())[0]!.label, "Free 30天");
+  assert.equal(compactServiceSummaries(provider, Date.now())[0]!.label, "30天");
   provider.accounts[0]!.usage = { status: "error", message: "fixture unavailable" };
   provider.accounts[0]!.lastKnown = { updatedAt: "2026-11-01T00:00:00Z", usage: { status: "ok", planLabel: "Pro", windows: [] } };
   assert.match(compactServiceSummaries(provider, Date.now())[0]!.fullLabel, /池额度未知/u);

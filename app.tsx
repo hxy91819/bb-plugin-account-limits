@@ -4,7 +4,7 @@ import { definePluginApp, experimental_Icon as BbIcon, experimental_usePluginId,
 import type { AccountLimitsPanelSnapshot, QuotaAccount, ProviderSnapshot, QuotaSourceId } from "./contract.js";
 import { aggregateCliproxyPool, groupAccountPools, normalizeCliproxyWindow, orderQuotaWindows, verifiedAccountPlan, type PoolWindow } from "./pool.js";
 import { AntigravityIcon, GrokIcon, ProviderBrandIcon, providerBrand } from "./provider-icons.js";
-import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, visiblePoolGroups, quotaProviderRefreshInput, compactServiceSummaries, compactServiceTypes, compactCodexPoolTypes, isCodexQuotaProvider, orderAccountsByReset, quotaTone, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, unassignedQuotaFailures, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
+import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, quotaProviderRefreshInput, compactServiceSummaries, compactServiceTypes, orderAccountsByReset, quotaTone, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
 import { useQuotaData, useQuotaPreference, useQuotaChoicePreference } from "./quota-ui.js";
 import { panelStyles } from "./panel-styles.js";
 import { buildPoolRecovery, type PoolRecovery } from "./pool-recovery.js";
@@ -313,34 +313,14 @@ function poolWindowDetail(window: PoolWindow, totalAccounts: number, failedAccou
 }
 
 function PoolUsage({ provider, now, mode, unassigned = 0, queryFailures = 0 }: { provider: PanelProvider; now: number; mode: DisplayMode; unassigned?: number; queryFailures?: number }) {
-  const { groups, omittedUnassigned } = useMemo(() => {
-    const all = groupAccountPools(provider.id, providerAccounts(provider));
-    const visible = visiblePoolGroups(all);
-    const visibleSet = new Set(visible);
-    const omitted = visible.length < all.length
-      ? all.filter(group => !visibleSet.has(group)).flatMap(group => [...group.accounts])
-      : [];
-    return {
-      omittedUnassigned: omitted,
-      groups: visible.map(group => {
-        const memberKeys = new Set(group.accounts.map(member => member.key));
-        const outside = provider.accounts.filter(account => !memberKeys.has(account.key));
-        return {
-          group,
-          outsideFailures: unassignedQuotaFailures(provider.id, outside, true),
-          outsideUnassigned: unassignedQuotaFailures(provider.id, outside),
-        };
-      }),
-    };
-  }, [provider]);
+  const groups = useMemo(() => groupAccountPools(provider.id, providerAccounts(provider)), [provider]);
   return <div className="limits-pools">
-    {omittedUnassigned.length > 0 && <UnknownAccounts accounts={omittedUnassigned} now={now} />}
-    {groups.map(({ group, outsideFailures, outsideUnassigned }) => <section key={group.id}
+    {groups.map(group => <section key={group.id}
       className="limits-pool"
       aria-label={group.label ? `${group.label} 的池额度` : undefined}>
       <h3 className="limits-pool-label"><PanelIcon name="pool" />{group.label ?? "资源池"}<span className="limits-pool-count">{group.accounts.length} 个账号汇总</span></h3>
       {group.note && <p className="limits-message" role="note">{group.note}</p>}
-      <PoolGroupUsage providerId={provider.id} accounts={group.accounts} providerUsage={provider.usage} updatedAt={provider.updatedAt} now={now} mode={mode} queryFailures={queryFailures + outsideFailures} unassigned={unassigned + outsideUnassigned} />
+      <PoolGroupUsage providerId={provider.id} accounts={group.accounts} providerUsage={provider.usage} updatedAt={provider.updatedAt} now={now} mode={mode} queryFailures={queryFailures} unassigned={unassigned} />
     </section>)}
   </div>;
 }
@@ -359,6 +339,7 @@ function PoolGroupUsage({ providerId, accounts, providerUsage, updatedAt, now, m
     const unavailableAccounts = accounts.filter(account => account.usage.status !== "ok").length + unassigned - failedAccounts;
     if (pool.status !== "ok") return { pool, windows: null as MeterWindow[] | null };
     const totalCount = coverageAccounts.length + unassigned;
+    const unknownWeightFailure = providerId === "cliproxy-claude" && accounts.some(account => account.usage.status !== "ok" && !verifiedAccountPlan(account));
     const windows: MeterWindow[] = pool.windows.map(window => {
       const partial = window.accounts < totalCount;
       const weekly = isWeeklyBudget(window.label);
@@ -366,7 +347,7 @@ function PoolGroupUsage({ providerId, accounts, providerUsage, updatedAt, now, m
         accountLabel: null, label: window.label, usedPercent: window.usedPercent, resetsAt: window.resetsAt,
         detail: poolWindowDetail(window, totalCount, failedAccounts, unavailableAccounts),
         partial,
-        coverage: unassigned ? null : poolCoverage(coverageAccounts, window.id),
+        coverage: unassigned || unknownWeightFailure ? null : poolCoverage(coverageAccounts, window.id),
         pooled: true,
         nextReset: weekly ? buildNextWeeklyReset(accounts, window.id, now, updatedAt) : undefined,
         recovery: partial ? null : buildPoolRecovery(accounts, window.id, now),
@@ -374,12 +355,12 @@ function PoolGroupUsage({ providerId, accounts, providerUsage, updatedAt, now, m
       };
     });
     return { pool, windows };
-  }, [accounts, coverageAccounts, now, queryFailures, unassigned, updatedAt]);
+  }, [accounts, coverageAccounts, now, providerId, queryFailures, unassigned, updatedAt]);
   if (computed.pool.status !== "ok") {
     const message = accounts.length === 0 && providerUsage.status === "error" ? providerUsage.message : computed.pool.message;
     return <><UnknownAccounts accounts={accounts} now={now} /><p className="limits-message limits-message--error">{message}</p></>;
   }
-  if (!computed.windows || computed.windows.length === 0) return <p className="limits-message">未报告额度窗口。</p>;
+  if (!computed.windows || computed.windows.length === 0) return <><UnknownAccounts accounts={accounts} now={now} /><p className="limits-message">未报告额度窗口。</p></>;
   return <><UnknownAccounts accounts={accounts} now={now} /><QuotaWindows providerId={providerId} windows={computed.windows} now={now} mode={mode} /></>;
 }
 
@@ -634,40 +615,25 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
   const snapshot = useMemo(() => visibleQuota(rawSnapshot, hideFailures, hideFreeAccounts), [rawSnapshot, hideFailures, hideFreeAccounts]);
   const entries = useMemo(() => snapshot?.machines.flatMap(machine => machine.providers.flatMap(provider =>
     compactServiceTypes(provider).map(type => {
-      const memberKeys = new Set(type.accounts.map(member => member.key));
-      const outside = provider.accounts.filter(account => !memberKeys.has(account.key));
-      const unassignedAccounts = outside.filter(account => account.usage.status !== "ok" && !verifiedAccountPlan(account));
       const scopedProvider = { ...provider, accounts: [...type.accounts] };
-      const queryFailures = unassignedQuotaFailures(provider.id, outside, true);
-      const unassigned = unassignedQuotaFailures(provider.id, outside);
-      const codex = isCodexQuotaProvider(provider.id);
       const allAccounts = providerAccounts(scopedProvider);
-      const unknown = codex ? unassignedQuotaFailures(provider.id, allAccounts) : 0;
-      const rawMetrics = compactServiceSummaries(scopedProvider, now, unassigned, queryFailures);
+      const rawMetrics = compactServiceSummaries(scopedProvider, now);
       return {
         key: JSON.stringify([machine.source, machine.id, provider.id, type.id]), machine,
         provider: scopedProvider,
-        codex,
         accountCount: allAccounts.length,
-        unknown,
-        unassignedAccounts,
         rawMetrics,
         tier: type.label?.replace(/^Google AI /iu, "") ?? null,
         service: provider.displayName.replace(" (SDK)", "").replace(/^Gemini · /u, ""),
         name: `${provider.displayName}${type.label ? ` · ${type.label.replace(/^Google AI /iu, "")}` : ""}`,
         note: type.note,
-        queryFailures,
-        unassigned,
       };
     }))) ?? [], [snapshot, now]);
   const active = entries.find(entry => entry.key === selected) ?? entries.find(entry => providerAccounts(entry.provider).some(account => account.usage.status === "ok")) ?? entries[0];
   const activeMetrics = active ? active.rawMetrics : [];
-  const activeCodexProviders = useMemo(() => active?.codex
-    ? compactCodexPoolTypes(active.provider).map(type => ({ id: type.id, provider: { ...active.provider, accounts: [...type.accounts] } }))
-    : [], [active]);
   const activeOrderedAccounts = useMemo(() => {
     if (view !== "accounts" || !active) return [];
-    const accounts = active.codex ? active.provider.accounts : [...active.provider.accounts, ...active.unassignedAccounts];
+    const accounts = active.provider.accounts;
     return accounts.length > 0
       ? orderAccountsByReset(accounts.filter(account => !hideFailures || account.usage.status === "ok" || Boolean(account.lastKnown)), now)
       : [];
@@ -698,7 +664,6 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
     </div>
     {entries.length > 0 && <div className="limits-compact-services" aria-label="额度服务">
       {entries.map(entry => {
-        const { codex, unknown } = entry;
         const metrics = entry.rawMetrics.map(metric => ({ ...metric,
           percent: metric.usedPercent === null ? null : formatQuotaPercent(mode === "used" ? metric.usedPercent : 100 - metric.usedPercent, 1),
           tone: metric.partial ? "unknown" : quotaTone(metric.usedPercent, metric.pace),
@@ -716,8 +681,8 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
         const overview = metrics.length > 2 || (metrics.length > 1 && metrics.some(metric => metric.partial));
         return <button type="button" key={entry.key} className="limits-compact-service" data-overview={overview || undefined} data-tone={metrics.length === 1 ? metrics[0]!.tone : "normal"} aria-pressed={entry.key === active?.key}
           aria-label={entry.name}
-          title={`${entry.machine.displayName} · ${sourceNames[entry.machine.source ?? "cliproxy"]}${unknown ? ` · ${unknown} 个账号额度未获取，套餐未知，不分摊到已知套餐` : ""}${summary ? ` · ${summary}（池汇总，各项分别统计） · ${detail}` : ""}`}
-          onClick={() => setSelected(entry.key)}><span className="limits-compact-service-identity"><span className="limits-compact-service-heading"><ProviderMark id={entry.provider.id} name={entry.provider.displayName} /><span className="limits-compact-service-name">{entry.tier === "套餐未识别" ? "未标套餐" : entry.tier ?? entry.service}</span></span><span className="limits-compact-service-subtitle">{codex ? `${entry.accountCount} 个账号${unknown ? ` · ${unknown} 个未获取` : ""}` : entry.tier ? entry.service : "额度"}</span></span>{metrics.length > 1 || codex ? <span className="limits-compact-service-metrics">{metrics.map(metric => <span key={metric.key} className="limits-compact-service-metric" data-tone={metric.tone}><span>{metric.label === "C/G周" ? "C/GPT" : metric.label}</span><strong className={metrics.length === 1 ? "limits-compact-service-value" : undefined}>{metricValue(metric)}</strong></span>)}</span> : <span className="limits-compact-service-value">{metrics[0] ? metricValue(metrics[0]) : "—"}</span>}</button>;
+          title={`${entry.machine.displayName} · ${sourceNames[entry.machine.source ?? "cliproxy"]}${summary ? ` · ${summary}（池汇总，各项分别统计） · ${detail}` : ""}`}
+          onClick={() => setSelected(entry.key)}><span className="limits-compact-service-identity"><span className="limits-compact-service-heading"><ProviderMark id={entry.provider.id} name={entry.provider.displayName} /><span className="limits-compact-service-name">{entry.tier ?? entry.service}</span></span><span className="limits-compact-service-subtitle">{entry.tier ? entry.service : entry.accountCount > 1 ? `${entry.accountCount} 个账号` : "额度"}</span></span>{metrics.length > 1 ? <span className="limits-compact-service-metrics">{metrics.map(metric => <span key={metric.key} className="limits-compact-service-metric" data-tone={metric.tone}><span>{metric.label === "C/G周" ? "C/GPT" : metric.label}</span><strong className={metrics.length === 1 ? "limits-compact-service-value" : undefined}>{metricValue(metric)}</strong></span>)}</span> : <span className="limits-compact-service-value">{metrics[0] ? metricValue(metrics[0]) : "—"}</span>}</button>;
       })}
     </div>}
     <div className="limits-compact-body">
@@ -728,13 +693,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
           {activeMetrics.filter(metric => metric.partial).map(metric => <p key={metric.key} className="limits-partial-note" role="note">
             {incompleteQuotaMessage(metric.reportingAccounts, metric.totalAccounts, metric.failedAccounts, metric.unavailableAccounts)}
           </p>)}
-          {active.codex ? <>
-            {active.unknown > 0 && <p className="limits-partial-note" role="note">
-              {active.unknown} 个账号额度未获取，套餐未知，单独保留，不计入已知套餐汇总。
-            </p>}
-            {activeCodexProviders.map(entry => <PoolUsage key={entry.id}
-              provider={entry.provider} now={now} mode={mode} />)}
-          </> : <>{active.unassignedAccounts.length > 0 && <UnknownAccounts accounts={active.unassignedAccounts} now={now} />}<PoolUsage provider={active.provider} now={now} mode={mode} unassigned={active.unassigned} queryFailures={active.queryFailures} /></>}
+          <PoolUsage provider={active.provider} now={now} mode={mode} />
           {view === "accounts" && <section className="limits-account-details" aria-label="账号详情"><h3>账号详情</h3>{active.provider.accounts.length ? activeOrderedAccounts.map(account => <section key={account.key} className="limits-compact-account" aria-label={`${account.label} 的额度`}>
             <div className="limits-compact-identity"><h3 title={account.label}>{account.label}</h3>{account.usage.status === "ok" && account.usage.planLabel && <span title={account.usage.planLabel}>{account.usage.planLabel}</span>}</div>
             {account.usage.status === "ok" ? account.usage.windows.length ? <QuotaWindows providerId={active.provider.id} windows={accountWindows(account, now, active.provider.updatedAt).map(window => ({ ...window, displayLabel: shortWindowLabel(window.label) === "周" ? "周额度" : undefined }))} now={now} mode={mode} /> : <p className="limits-message">未报告额度窗口。</p>
