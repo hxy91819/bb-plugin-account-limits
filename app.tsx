@@ -344,7 +344,8 @@ function FableMeter({ estimate, now, mode }: { estimate: FableWeekly; now: numbe
   if (Date.parse(estimate.validUntil) <= now) return <p className="limits-reset">Fable 周额度待刷新</p>;
   return <div className="limits-meter limits-fable" data-tone={partial ? "unknown" : quotaTone(usedPercent)} title={detail}>
     <div className="limits-meter-heading">
-      <span className="limits-meter-title">{label}
+      <span className="limits-meter-title">
+        <span className="limits-meter-label">{label}</span>
         {partial && <span className="limits-pool-count">覆盖 {reportingAccounts}/{totalAccounts}</span>}
       </span>
       <span className="limits-meter-number">≈{formatted}%{partial && "*"}</span>

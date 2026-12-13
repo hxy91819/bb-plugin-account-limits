@@ -76,13 +76,13 @@ export const panelStyles = `
 .limits-panel .limits-meter { min-width: 0; }
 .limits-panel .limits-meter-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
 .limits-panel .limits-meter-title { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 7px; min-width: 0; }
-.limits-panel .limits-meter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted-foreground); }
+.limits-panel .limits-meter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--foreground); }
 .limits-panel .limits-pace { display: inline-flex; flex-shrink: 0; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--limits-line); color: var(--muted-foreground); background: var(--limits-soft); font-size: 10px; line-height: 1.5; font-weight: 500; }
 .limits-panel .limits-pace[data-level=generous] { color: var(--limits-success-text); border-color: color-mix(in srgb, var(--success) 30%, var(--card)); background: color-mix(in srgb, var(--success) 9%, var(--card)); }
 .limits-panel .limits-pace[data-level=conserve], .limits-panel .limits-pace[data-level=blocked] { color: var(--warning-text); border-color: color-mix(in srgb, var(--warning) 35%, var(--card)); background: color-mix(in srgb, var(--warning) 12%, var(--card)); }
 .limits-panel .limits-pace[data-level=exhausted] { color: var(--limits-danger-text); border-color: color-mix(in srgb, var(--destructive) 20%, var(--card)); background: color-mix(in srgb, var(--destructive) 5%, var(--card)); }
 .limits-panel .limits-pace[data-level=unknown] { border-style: dashed; background: transparent; }
-.limits-panel .limits-meter-number { font-size: 17px; font-weight: 550; letter-spacing: -.04em; line-height: 1.1; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.limits-panel .limits-meter-number { font-size: 15px; font-weight: 600; letter-spacing: -.04em; line-height: 1.1; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .limits-panel .limits-meter-track { height: 4px; overflow: hidden; border-radius: 9px; background: color-mix(in srgb, var(--muted) 70%, var(--card)); }
 .limits-panel .limits-meter-fill { height: 100%; border-radius: inherit; background: var(--limits-fill); transition: width .3s ease; }
 .limits-panel .limits-meter[data-tone=generous] { --limits-fill: var(--success); }
@@ -165,7 +165,6 @@ export const panelStyles = `
   .limits-panel .limits-updated { display: none; }
   .limits-panel .limits-refresh { width: 36px; height: 36px; }
   .limits-panel .limits-meters[data-columns='3'], .limits-panel .limits-meters[data-columns='4'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .limits-panel .limits-meter-number { font-size: 16px; }
   .limits-panel .limits-next-reset-time { display: block; }
   .limits-panel .limits-next-reset-divider { display: none; }
 }
@@ -243,8 +242,6 @@ export const panelStyles = `
 .limits-compact .limits-weekly { padding: 0; border: 0; background: transparent; }
 .limits-compact .limits-meter { padding: 0; }
 .limits-compact .limits-meter-heading { margin-bottom: 6px; }
-.limits-compact .limits-meter-label { font-size: 11px; }
-.limits-compact .limits-meter-number { font-size: 13px; font-weight: 600; }
 .limits-compact .limits-reset { margin-top: 5px; font-size: 10px; line-height: 1.5; overflow-wrap: normal; }
 .limits-compact .limits-pace { padding: 0 4px; font-size: 10px; }
 .limits-compact .limits-empty { font-size: 11px; padding: 8px 0; }
@@ -253,10 +250,7 @@ export const panelStyles = `
   .limits-compact .limits-compact-action, .limits-compact .limits-compact-settings > summary { width: 36px; height: 36px; }
   .limits-compact .limits-segment { min-width: 36px; min-height: 36px; }
 }
-.limits-panel .limits-weekly .limits-meter-label { font-size: 13px; font-weight: 600; color: var(--foreground); }
-.limits-panel .limits-weekly .limits-meter-number { font-size: 21px; font-weight: 650; }
-.limits-panel .limits-fable { margin-top: 12px; font-size: 12px; font-weight: 550; }
-.limits-panel .limits-fable .limits-meter-number { font-size: 15px; }
+.limits-panel .limits-fable { margin-top: 12px; }
 .limits-panel .limits-forecast { margin: 3px 0; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
 .limits-panel .limits-forecast svg { display: block; height: 9px; overflow: visible; }
 .limits-panel .limits-forecast span { display: block; margin-left: clamp(0px, var(--brace-center) - 6em, 100% - 12em); width: min(12em, 100%); text-align: center; line-height: 1.6; }
