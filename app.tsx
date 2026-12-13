@@ -123,12 +123,18 @@ function recoveryDetail(step: PoolRecoveryStep) {
   return step.contributions.map(item => `${item.label} +${recoveryNumber(item.gainPercent)} 个百分点`).join("、");
 }
 
+function forecastSteps(recovery: PoolRecovery, now: number) {
+  const upcoming = recovery.steps.filter(step => Date.parse(step.resetsAt) <= now + 86_400_000);
+  const grouped = upcoming.length > 1 && !recovery.overduePercent && !recovery.unknownPercent;
+  return grouped ? upcoming : recovery.steps.slice(0, 1);
+}
+
 function RecoveryBrace({ recovery, mode, now, label = "预计恢复周额度" }: { recovery: PoolRecovery; mode: DisplayMode; now: number; label?: string }) {
   const first = recovery.steps[0];
   if (!first) return null;
-  const upcoming = recovery.steps.filter(step => Date.parse(step.resetsAt) <= now + 86_400_000);
-  const grouped = upcoming.length > 1 && !recovery.overduePercent && !recovery.unknownPercent;
-  const gain = grouped ? upcoming.reduce((sum, step) => sum + step.gainPercent, 0) : first.gainPercent;
+  const upcoming = forecastSteps(recovery, now);
+  const grouped = upcoming.length > 1;
+  const gain = upcoming.reduce((sum, step) => sum + step.gainPercent, 0);
   const start = mode === "used" ? Math.max(0, recovery.usedPercent - gain) : recovery.remainingPercent + recovery.overduePercent;
   const time = grouped ? "24h 内" : compactReset(first.resetsAt, now).replace(/^还剩 /u, "").replace(/ 0 分钟重置$/u, "重置").replace(/重置$/u, "后").replaceAll(" ", "");
   const detail = recovery.steps.map(step => `${new Date(step.resetsAt).toLocaleString()} · ${recoveryDetail(step)}`).join("\n");
@@ -140,9 +146,10 @@ function RecoveryBrace({ recovery, mode, now, label = "预计恢复周额度" }:
   </div>;
 }
 
-function RecoverySegments({ recovery, mode, now }: { recovery: PoolRecovery; mode: DisplayMode; now: number }) {
+function RecoverySegments({ recovery, mode, now, showForecast }: { recovery: PoolRecovery; mode: DisplayMode; now: number; showForecast: boolean }) {
+  const forecastCount = showForecast && mode === "remaining" ? forecastSteps(recovery, now).length : 0;
   const future = recovery.steps.map((step, index) => ({
-    key: step.resetsAt, percent: step.gainPercent, kind: "future",
+    key: step.resetsAt, percent: step.gainPercent, kind: index < forecastCount ? "forecast" : "future",
     strength: recoveryStrength(index, recovery.steps.length),
     title: `${compactReset(step.resetsAt, now)} · 预计恢复 ${recoveryNumber(step.gainPercent)} 个百分点${step.remainingPercent === null ? "" : ` · 预计剩余 ${recoveryNumber(step.remainingPercent)}%`} · ${recoveryDetail(step)}`,
   }));
@@ -153,7 +160,7 @@ function RecoverySegments({ recovery, mode, now }: { recovery: PoolRecovery; mod
       {recovery.remainingPercent > 0 && <span className="limits-meter-fill" aria-hidden="true"
         title={`当前剩余 ${recoveryNumber(recovery.remainingPercent)}%`} style={{ width: `${recovery.remainingPercent}%` }} />}
       {[overdue, ...future, unknown].filter(segment => segment.percent > 0).map(segment =>
-        <span key={segment.key} aria-hidden="true" title={segment.title} style={{ width: `${segment.percent}%` }} />)}
+        <span key={segment.key} className={segment.kind === "forecast" ? "limits-recovery-preview" : undefined} aria-hidden="true" title={segment.title} style={{ width: `${segment.percent}%` }} />)}
     </>;
   }
   const segments = [unknown, overdue, ...future.reverse()];
@@ -270,7 +277,7 @@ function WindowMeter({ window, now, mode }: { window: MeterWindow; now: number; 
     <div className={`limits-meter-track${window.recovery && window.recovery.usedPercent > 0 ? " limits-meter-track--recovery" : ""}`} role="progressbar" aria-label={`${window.partial ? "已获取账号的 " : ""}${label} ${mode === "used" ? "已用" : "剩余"}额度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={window.partial ? `仅已获取账号${mode === "used" ? "已用" : "剩余"} ${formatQuotaPercent(percent, 1)}%；其余额度未知` : undefined} title={`${label} · ${reset}`}>
       {window.partial && window.coverage != null
         ? <><div className="limits-meter-known" style={{ width: `${window.coverage}%` }}><div className="limits-meter-fill" style={{ width: `${percent}%` }} /></div><span className="limits-meter-unknown" style={{ width: `${100 - window.coverage}%` }} title="额度未知" /></>
-        : window.recovery && window.recovery.usedPercent > 0 ? <RecoverySegments recovery={window.recovery} mode={mode} now={now} /> : <div className="limits-meter-fill" style={{ width: `${percent}%` }} />}
+        : window.recovery && window.recovery.usedPercent > 0 ? <RecoverySegments showForecast={Boolean(schedule)} recovery={window.recovery} mode={mode} now={now} /> : <div className="limits-meter-fill" style={{ width: `${percent}%` }} />}
     </div>
     {schedule && <RecoveryBrace recovery={schedule} mode={mode} now={now} />}
     {window.nextReset
@@ -391,7 +398,7 @@ function FableMeter({ estimate, now, mode }: { estimate: FableWeekly; now: numbe
     </div>
     <div className={`limits-meter-track${recovery ? " limits-meter-track--recovery" : ""}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100}
       aria-valuenow={percent} aria-valuetext={`约 ${formatted}%，覆盖 ${reportingAccounts}/${totalAccounts}`} aria-description={detail}>
-      {recovery ? <RecoverySegments recovery={recovery} mode={mode} now={now} /> : <div className="limits-meter-fill" style={{ width: `${percent}%` }} />}
+      {recovery ? <RecoverySegments showForecast recovery={recovery} mode={mode} now={now} /> : <div className="limits-meter-fill" style={{ width: `${percent}%` }} />}
     </div>
     {recovery && <RecoveryBrace recovery={recovery} mode={mode} now={now} label="预计恢复 Fable 周额度" />}
   </div>;

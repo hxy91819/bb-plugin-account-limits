@@ -26,8 +26,12 @@ function resetLegacyPreferences() {
   dom.window.localStorage.setItem("account-limits.view", "accounts");
 }
 
-function paintedPercent(meter: HTMLElement) {
-  const painted = Array.from(meter.querySelectorAll<HTMLElement>(":scope > *")).filter(segment => dom.window.getComputedStyle(segment).background !== "rgba(0, 0, 0, 0)");
+function paintedPercent(meter: HTMLElement, pattern: "solid" | "striped" = "solid") {
+  const painted = Array.from(meter.querySelectorAll<HTMLElement>(":scope > *")).filter(segment => {
+    const style = dom.window.getComputedStyle(segment);
+    const striped = style.backgroundImage.includes("repeating-linear-gradient");
+    return pattern === "striped" ? striped : !striped && style.background !== "rgba(0, 0, 0, 0)";
+  });
   return painted.reduce((sum, segment) => sum + parseFloat(segment.style.width), 0);
 }
 
@@ -201,6 +205,7 @@ test("两种来源的池恢复分段直接显示时间和增量，切换模式�
     const widths = () => Array.from(weekly().querySelectorAll<HTMLElement>("[title]"), segment => Number(parseFloat(segment.style.width).toFixed(1)));
     assert.deepEqual(widths(), [20, 66.7, 13.3]);
     assert.equal(paintedPercent(weekly()), 20);
+    assert.equal(paintedPercent(weekly(), "striped").toFixed(1), "80.0");
     const schedule = group.getByRole("group", { name: "预计恢复周额度" });
     assert.equal(schedule.textContent, "24h 内 +80%");
     const brace = schedule.querySelector("svg")!;
@@ -1994,6 +1999,9 @@ test("只有一批在未来 24 小时内恢复时，括号标注该批倒计时�
   const compact = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
   t.after(() => { compact.lifecycle.unmount(); dom.window.localStorage.clear(); });
   const schedule = await compact.findByRole("group", { name: "预计恢复周额度" });
+  const weekly = within(compact.container).getByRole("progressbar", { name: "7d 剩余额度" });
+  assert.equal(paintedPercent(weekly), 10);
+  assert.equal(paintedPercent(weekly, "striped"), 30);
   assert.equal(schedule.textContent, "5小时后 +30%");
   assert.match(schedule.title, /Demo 1 .*30 个百分点/u);
   assert.equal(schedule.querySelector("svg")!.style.width, "30%");

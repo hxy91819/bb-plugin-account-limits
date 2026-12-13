@@ -92,6 +92,7 @@ export const panelStyles = `
 .limits-panel .limits-meter[data-tone=critical] { --limits-fill: var(--destructive); }
 .limits-panel .limits-meter[data-tone=critical] .limits-meter-number { color: var(--limits-danger-text); }
 .limits-panel .limits-meter-track--recovery { display: flex; }
+.limits-panel .limits-recovery-preview { background-image: repeating-linear-gradient(135deg, color-mix(in oklab, var(--foreground) 34%, transparent) 0 2px, transparent 2px 4px); }
 .limits-panel .limits-recovery-segment { display: block; flex: none; height: 100%; box-shadow: inset -1px 0 var(--card); background: color-mix(in srgb, var(--limits-fill) var(--recovery-strength), var(--card)); }
 .limits-panel .limits-recovery-segment--unresolved { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--limits-fill) 40%, var(--card)) 0 3px, color-mix(in srgb, var(--limits-fill) 12%, var(--card)) 3px 6px); }
 .limits-panel .limits-reset { color: var(--muted-foreground); font-size: 11px; line-height: 1.6; font-variant-numeric: tabular-nums; margin-top: 5px; overflow-wrap: anywhere; }
@@ -218,8 +219,9 @@ export const panelStyles = `
 .limits-compact .limits-compact-service-metric { display: flex; flex-direction: column; align-items: center; justify-content: space-between; min-width: 0; font-size: 10px; line-height: 13px; white-space: nowrap; }
 .limits-compact .limits-compact-service-metric strong { padding-bottom: 1px; font-size: 11px; line-height: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .limits-compact .limits-compact-service-metric[data-icon] { flex-direction: row; gap: 2px; }
-.limits-panel .limits-quota-icon { display: inline-flex; align-items: center; vertical-align: middle; flex: none; }
+.limits-panel .limits-quota-icon { color: var(--foreground); filter: grayscale(1); opacity: .74; display: inline-flex; align-items: center; vertical-align: middle; flex: none; }
 .limits-panel .limits-quota-icon :is(img, svg) { width: 12px; height: 12px; object-fit: contain; }
+.limits-panel .limits-quota-icon svg { opacity: .78; }
 .limits-panel .limits-quota-icon img + img { margin-left: -4px; }
 .limits-panel .limits-meter-label .limits-quota-icon { margin-right: 4px; vertical-align: -2px; }
 .limits-panel .limits-meter-label .limits-quota-icon :is(img, svg) { width: 14px; height: 14px; }
