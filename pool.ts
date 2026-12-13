@@ -87,6 +87,7 @@ export interface AccountPoolType {
   label: string | null;
   accounts: readonly QuotaAccount[];
   note?: string;
+  estimated?: boolean;
 }
 
 /** Identity fallbacks (including email/account names) are not verified subscription metadata. */
@@ -124,7 +125,7 @@ export function groupProviderAccountTypes(providerId: string, accounts: readonly
     ...(unknownOk.length ? [`另有 ${unknownOk.length} 个账号套餐未识别，按基础权重 ×1 估算。`] : []),
     "仅合并全模型周额度；5h 和模型上限见账号明细。",
   ];
-  return [{ id: CLAUDE_WEEKLY_POOL, label: null, accounts, note: parts.join("") }];
+  return [{ id: CLAUDE_WEEKLY_POOL, label: null, accounts, estimated: estimated.length > 0 || unknownOk.length > 0, note: parts.join("") }];
 }
 
 /** Computed pool inputs; never stored in a source snapshot/cache. */
@@ -152,7 +153,7 @@ export function groupAccountPools(providerId: string, accounts: readonly QuotaAc
     typeId: type.id,
     typeLabel: type.label,
     label: type.label,
-    ...(type.note ? { note: type.note } : {}),
+    ...(type.note ? { note: type.note, estimated: type.estimated } : {}),
     accounts: type.id === CLAUDE_WEEKLY_POOL ? type.accounts.map(account => {
       const capacity = claudeWeeklyCapacity(account);
       const baseWeight = Number.isFinite(account.weight) && account.weight > 0 ? account.weight : 1;

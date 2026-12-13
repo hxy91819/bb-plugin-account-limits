@@ -276,10 +276,10 @@ export function unassignedQuotaFailures(_providerId: string, accounts: readonly 
 }
 export function incompleteQuotaMessage(reporting: number, total: number, failed: number, unavailable = 0): string {
   const missing = Math.max(0, total - reporting - failed - unavailable);
-  return [`数据不完整 · ${reporting}/${total} 个账号返回该窗口`,
-    failed > 0 ? `${failed} 个账号查询失败，额度未知；查询失败不代表不能使用` : "",
-    unavailable > 0 ? `${unavailable} 个账号登录或安装状态异常，额度待确认` : "",
-    missing > 0 ? `${missing} 个账号未返回该窗口，额度未知` : ""].filter(Boolean).join("；");
+  return [`覆盖 ${reporting}/${total}`,
+    failed > 0 ? `${failed} 查询失败` : "",
+    unavailable > 0 ? `${unavailable} 不可用` : "",
+    missing > 0 ? `${missing} 未返回` : ""].filter(Boolean).join(" · ");
 }
 export function partialPoolPace(failedAccounts = 0): WeeklyPace {
   return { level: "unknown", label: "数据不完整", reason: "部分账号未返回该窗口，暂不判断整池使用节奏。" + (failedAccounts > 0 ? "额度查询失败不代表账号不能使用。" : ""),

@@ -53,7 +53,7 @@ test("Claude full and compact views share one estimated weekly pool and keep acc
   await act(async () => { setAccountDetails(full, false); });
   const meter = full.getByRole("progressbar", { name: "7d 剩余额度" });
   assert.ok(Math.abs(Number(meter.getAttribute("aria-valuenow")) - 1900 / 56) < 0.01);
-  assert.ok(full.getByText(/Team 按账号报告倍率 ×5 估算/u));
+  assert.ok(full.getByTitle(/Team 按账号报告倍率 ×5 估算/u));
   const footer = app.experimentalSidebarFooterItems[0]!;
   if (footer.kind !== "disclosure") throw new Error("Missing compact panel");
   const compact = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
@@ -61,7 +61,7 @@ test("Claude full and compact views share one estimated weekly pool and keep acc
   const card = await compact.findByRole("button", { name: "Claude" });
   assert.equal(compact.container.querySelectorAll(".limits-compact-service").length, 1);
   assert.equal(card.querySelector(".limits-compact-service-value")?.textContent, "33.9%");
-  assert.ok(within(compact.container).getByText(/Team 按账号报告倍率 ×5 估算/u));
+  assert.ok(within(compact.container).getByRole("heading", { name: /含估算/u }).title.match(/Team 按账号报告倍率 ×5 估算/u));
   await act(async () => { setAccountDetails(compact, true); });
   assert.equal(compact.container.querySelectorAll(".limits-compact-account").length, 8);
   assert.equal(compact.container.querySelectorAll('[aria-label="5h 短期限制"]').length, 8);
@@ -219,7 +219,7 @@ test("概览统计账号记录、去掉重复身份标签，并保留多个模�
   assert.equal(caps.getByRole("progressbar", { name: "Weekly Opus limit 剩余额度" }).getAttribute("aria-valuenow"), "80");
   assert.ok(caps.getByText("还剩 2 天 0 小时重置"));
   assert.ok(caps.getByText("还剩 3 天 0 小时重置"));
-  assert.equal(slot.getAllByText(/不可相加/).length, 1);
+  assert.equal(slot.queryByText(/不可相加/), null);
   assert.ok(slot.getByRole("region", { name: "旧版账号 的额度" }));
 });
 
@@ -272,7 +272,7 @@ test("Claude 将模型周上限置于总周额度之下，两种来源及账号�
     const weekly = within(regular.getByRole("group", { name: "周额度" }));
     assert.ok(weekly.getByText("总周额度"));
     assert.ok(weekly.getByText("总周额度已用尽"));
-    assert.equal(slot.getAllByText(/不可相加/).length, 1);
+    assert.equal(slot.queryByText(/不可相加/), null);
     assert.equal(weekly.getByRole("progressbar", { name: "Weekly limit 剩余额度" }).getAttribute("aria-valuenow"), "0");
     const scoped = within(weekly.getByRole("group", { name: "模型周上限" }));
     assert.ok(scoped.getByText("Fable 周上限"));
@@ -289,9 +289,9 @@ test("Claude 将模型周上限置于总周额度之下，两种来源及账号�
     await act(async () => { setAccountDetails(slot, false); });
     const regularPool = within(slot.container.querySelector(".limits-pool")!);
     const poolWeekly = within(regularPool.getByRole("group", { name: "周额度" }));
-    assert.equal(slot.getAllByText(/不可相加/).length, 1);
+    assert.equal(slot.queryByText(/不可相加/), null);
     assert.equal(within(poolWeekly.getByRole("group", { name: "模型周上限" })).getByRole("progressbar").getAttribute("aria-valuenow"), "27");
-    assert.ok(regularPool.getByText(/数据不完整 · 1\/2 个账号返回该窗口；1 个账号未返回该窗口/u));
+    assert.ok(regularPool.getByText(/覆盖 1\/2 · 1 未返回/u));
     slot.lifecycle.unmount();
   }
 });
@@ -359,7 +359,7 @@ test("Claude 池视图把同来源账号合并在单一池中，未报总周的�
     assert.equal(pool.getByRole("progressbar", { name: "已获取账号的 7d 剩余额度" }).getAttribute("aria-valuenow"), "50");
     assert.equal(pool.getByRole("progressbar", { name: "scoped 剩余额度" }).getAttribute("aria-valuenow"), "75");
     assert.ok(pool.getAllByText(/4 个账号汇总/).length > 0);
-    assert.ok(pool.getByText(/数据不完整 · 2\/4 个账号返回该窗口；2 个账号未返回该窗口/u));
+    assert.ok(pool.getByText(/覆盖 2\/4 · 2 未返回/u));
     await act(async () => { setAccountDetails(slot, true); });
     assert.ok(slot.getByRole("region", { name: "未报周额度 A 的额度" }));
     slot.lifecycle.unmount();
@@ -559,7 +559,7 @@ test("统一页面同时显示两种来源，共用池与账号切换，刷新 A
   assert.ok(poolSection().getByRole("region", { name: "Pool A 的额度" }));
   assert.ok(poolSection().getByRole("region", { name: "Pool B 的额度" }));
   assert.equal(poolSection().queryByText("账号登录已过期。"), null);
-  assert.ok(clipSection().getByText("Cliproxy"));
+  assert.equal(clipSection().queryByText("Cliproxy"), null);
   await act(async () => { setAccountDetails(slot, false); });
   assert.equal(poolSection().getAllByRole("progressbar")[0]!.getAttribute("aria-valuenow"), "60");
   assert.equal(clipSection().getByRole("progressbar").getAttribute("aria-valuenow"), "80");
@@ -685,9 +685,9 @@ test("sidebar compact view shares data and preferences with full page and opens 
   await act(async () => { within(full.container).getByRole("button", { name: "已用（Used）" }).click(); });
   assert.equal(within(compact.container).getByRole("progressbar", { name: "Weekly limit 已用额度" }).getAttribute("aria-valuenow"), "96");
   assert.ok(within(compact.container).getByRole("button", { name: "Codex" }));
-  assert.ok(within(compact.container).getByText("已用额度 · 池 · 账号详情"));
+  assert.equal(within(compact.container).queryByText("已用额度 · 池 · 账号详情"), null);
   await act(async () => { setAccountDetails(within(full.container), false); });
-  assert.ok(within(compact.container).getByText("已用额度 · 池"));
+  assert.equal(within(compact.container).queryByText("已用额度 · 池"), null);
   assert.equal(within(compact.container).queryByText("Healthy"), null);
   await act(async () => { setAccountDetails(within(full.container), true); within(full.container).getByRole("button", { name: "剩余" }).click(); });
   assert.equal(within(compact.container).getByRole("progressbar", { name: "Weekly limit 剩余额度" }).getAttribute("aria-valuenow"), "4");
@@ -921,7 +921,7 @@ test("compact Claude card shows the measurable weighted week with an explicit pa
   const value = () => card.querySelector(".limits-compact-service-value")?.textContent;
   assert.equal(value(), "75%* · 2/3");
   assert.match(card.title, /覆盖 2\/3/u);
-  assert.match(within(compact.container).getByRole("note", { name: "" }).textContent!, /数据不完整 · 2\/3 个账号返回该窗口；1 个账号未返回该窗口/u);
+  assert.match(compact.container.textContent!, /覆盖 2\/3 · 1 未返回/u);
   assert.match(card.title, /1 个账号未返回总周额度/u);
   assert.match(card.title, /\*.*仅统计已返回.*不代表全池/u);
   assert.equal(card.querySelector(".limits-compact-service-metrics"), null);
@@ -1000,7 +1000,7 @@ test("池把整池节奏和最近账号余量分开显示，两种来源及百�
     await slot.findByText("Claude");
     const weekly = within(slot.getByRole("group", { name: "周额度" }));
     const opportunity = weekly.getByRole("note", { name: /^周额度建议：快用临期额度/u });
-    assert.equal(opportunity.textContent, "使用建议快用临期额度");
+    assert.equal(opportunity.textContent, "快用临期额度");
     assert.match(opportunity.title, /最近账号.*占当前池 12 个百分点.*整池长期节奏为节约用/u);
     assert.equal(weekly.queryByRole("note", { name: /^周额度建议：节约用/u }), null);
     const next = () => weekly.getByRole("note", { name: /^最近重置账号/u });
@@ -1046,7 +1046,7 @@ test("7分钟后重置且剩39%时，完整面板与小窗以快用临期额度�
     for (const slot of [full, compact]) {
       const view = within(slot.container);
       const opportunity = view.getByRole("note", { name: /^周额度建议：快用临期额度/u });
-      assert.equal(opportunity.textContent, "使用建议快用临期额度");
+      assert.equal(opportunity.textContent, "快用临期额度");
       assert.match(opportunity.title, /Example 1.*占当前池 6.5 个百分点.*整池长期节奏为正常用/u);
       assert.equal(view.queryByRole("note", { name: /^周额度建议：正常用/u }), null);
       assert.match(view.getByRole("note", { name: /^最近重置账号/u }).textContent!, /7分钟.*周剩 39%.*建议先用/u);
@@ -1456,7 +1456,7 @@ test("quota monitor notifies the resource pool independent of account/pool and d
   assert.equal(warnings.length, 1);
 });
 
-test("小窗可直接切换模式与视图，保持服务选择、偏好共享且说明可点开", async t => {
+test("小窗可直接切换模式与视图，保持服务选择、偏好共享且无需展开说明", async t => {
   installTestPluginRuntime(); resetLegacyPreferences();
   const now = Date.parse("2026-10-26T00:00:00Z");
   t.mock.timers.enable({ apis: ["Date"], now });
@@ -1489,15 +1489,11 @@ test("小窗可直接切换模式与视图，保持服务选择、偏好共享�
     assert.equal(meter.getAttribute("data-tone"), "generous");
   }
   const pace = c.getByRole("note", { name: /^周额度建议：可多用/u });
-  const explanation = pace.closest("details")!;
-  assert.equal(explanation.open, false);
-  await act(async () => { explanation.querySelector("summary")!.click(); });
-  assert.equal(explanation.open, true);
-  assert.match(explanation.querySelector(".limits-explanation-copy")!.textContent!, /均匀使用基准/u);
-  const next = c.getByRole("note", { name: /^最近重置账号/u }).closest("details")!;
-  await act(async () => { next.querySelector("summary")!.click(); });
-  assert.equal(next.open, true);
-  assert.match(next.querySelector(".limits-explanation-copy")!.textContent!, /Example one：周剩 19%/u);
+  assert.equal(pace.closest("details"), null);
+  assert.match(pace.title, /均匀使用基准/u);
+  const next = c.getByRole("note", { name: /^最近重置账号/u });
+  assert.equal(next.closest("details"), null);
+  assert.match(next.title, /Example one：周剩 19%/u);
   await act(async () => { c.getByRole("button", { name: "小窗：剩余" }).click(); setAccountDetails(c, true); });
   assert.equal(card.querySelector(".limits-compact-service-value")!.textContent, "19%");
   assert.equal(f.getByRole("button", { name: "剩余" }).getAttribute("aria-pressed"), "true");
@@ -1584,7 +1580,7 @@ test("partial Claude pool keeps failed capacity, marks unknown data and never ad
   await act(async () => { setAccountDetails(full, false); });
   const meter = full.getByRole("progressbar", { name: "已获取账号的 7d 剩余额度" });
   assert.equal(meter.getAttribute("aria-valuenow"), "5");
-  assert.match(full.container.textContent!, /数据不完整 · 1\/2 个账号返回该窗口/u);
+  assert.match(full.container.textContent!, /覆盖 1\/2/u);
   assert.equal(full.queryByText("节约用"), null);
   assert.equal(meter.closest("li")?.getAttribute("data-tone"), "unknown");
   const width = full.container.querySelector<HTMLElement>(".limits-meter-known")!.style.width;
@@ -1678,12 +1674,12 @@ test("historical model-family quota stays labeled and missing healthy windows st
   t.after(() => { slot.lifecycle.unmount(); dom.window.localStorage.clear(); });
   await slot.findByText("Gemini");
   const history = slot.container.querySelector(".limits-unknown-accounts")!;
-  assert.ok((history as HTMLDetailsElement).open);
+  assert.equal(history.closest("details.limits-unknown-accounts"), null);
   assert.match(history.textContent!, /Gem 7d：上次周剩余 80%/u);
   assert.match(history.textContent!, /C\/G 7d：上次周剩余 20%/u);
   assert.match(history.textContent!, /Gem 5h：上次剩余 75%/u);
   const pool = slot.container.querySelector(".limits-pool")!;
-  assert.match(pool.textContent!, /1 个账号查询失败，额度未知；查询失败不代表不能使用；1 个账号未返回该窗口/u);
+  assert.match(pool.textContent!, /1 查询失败 · 1 未返回/u);
 });
 
 test("expired and unauthenticated accounts keep their own reasons instead of query-failure usability advice", async t => {
@@ -1698,10 +1694,10 @@ test("expired and unauthenticated accounts keep their own reasons instead of que
   const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc: { readAccountLimits: () => snapshot } });
   t.after(() => { slot.lifecycle.unmount(); dom.window.localStorage.clear(); });
   await slot.findByText("Codex");
-  assert.match(slot.container.textContent!, /登录已过期，需重新登录/u);
-  assert.match(slot.container.textContent!, /尚未登录，需登录/u);
+  assert.match(slot.container.textContent!, /登录已过期/u);
+  assert.match(slot.container.textContent!, /尚未登录/u);
   assert.match(slot.container.textContent!, /所需组件未安装/u);
-  assert.match(slot.container.textContent!, /3 个账号登录或安装状态异常/u);
+  assert.match(slot.container.textContent!, /3 不可用/u);
   assert.doesNotMatch(slot.container.textContent!, /查询失败|不能使用/u);
 });
 
@@ -1741,7 +1737,7 @@ test("Codex compact selector keeps all accounts in one card and supports hideFre
   t.after(() => { slot.lifecycle.unmount(); resetLegacyPreferences(); });
   const card = await slot.findByRole("button", { name: "Codex" });
   assert.equal(slot.container.querySelectorAll(".limits-compact-service").length, 1);
-  assert.ok(card.textContent?.includes("3 个账号"));
+  assert.doesNotMatch(card.textContent!, /3 个账号/u);
   assert.equal(card.querySelector(".limits-compact-service-value")?.textContent, "81%* · 1/3");
   await act(async () => { slot.getByRole("button", { name: "小窗：已用" }).click(); });
   assert.equal(card.querySelector(".limits-compact-service-value")?.textContent, "19%* · 1/3");
@@ -1753,7 +1749,7 @@ test("Codex compact selector keeps all accounts in one card and supports hideFre
   const filtered = renderSlot(footer, { dismiss() {} }, { settings: { hideFreeAccounts: true }, rpc: { readAccountLimits: () => snapshot } });
   t.after(() => filtered.lifecycle.unmount());
   const paidCard = await within(filtered.container).findByRole("button", { name: "Codex" });
-  assert.ok(paidCard.textContent?.includes("2 个账号"));
+  assert.match(paidCard.textContent!, /1\/2/u);
   assert.ok(!filtered.container.textContent?.includes("Fictional free"));
   const full = renderSlot(app.navPanels[0]!, { subPath: "" }, { settings: { hideFreeAccounts: true }, rpc: { readAccountLimits: () => snapshot } });
   t.after(() => full.lifecycle.unmount());
@@ -1857,7 +1853,7 @@ test("an unidentified failed Claude account does not split a second pool or comp
   await within(full.container).findByText("Claude");
   assert.equal(full.container.querySelectorAll(".limits-pool").length, 1);
   assert.equal(within(full.container).queryByText("套餐未识别"), null);
-  assert.match(full.container.textContent!, /数据不完整 · 3\/4 个账号返回该窗口/u);
+  assert.match(full.container.textContent!, /覆盖 3\/4/u);
   assert.match(full.container.textContent!, /failed@example\.test：查询失败/u);
 
   const cards = compact.container.querySelectorAll(".limits-compact-service");
@@ -1900,7 +1896,8 @@ test("an ok Claude account with cached email fallback plan stays merged in the s
   assert.equal(full.container.querySelectorAll(".limits-pool").length, 1);
   assert.equal(within(full.container).queryByRole("heading", { name: /未标套餐|套餐未识别/u }), null);
   assert.match(full.container.textContent!, /4 个账号汇总/u);
-  assert.match(full.container.textContent!, /另有 1 个账号套餐未识别，按基础权重 ×1 估算/u);
+  assert.ok(within(full.container).getByTitle(/另有 1 个账号套餐未识别，按基础权重 ×1 估算/u));
+  assert.ok(within(full.container).getByText("含估算"));
 
   const cards = compact.container.querySelectorAll(".limits-compact-service");
   assert.equal(cards.length, 1);

@@ -135,12 +135,11 @@ function RecoverySegments({ recovery, mode, now }: { recovery: PoolRecovery; mod
     style={{ width: `${segment.percent}%`, "--recovery-strength": `${segment.strength}%` } as CSSProperties} />)}</>;
 }
 
-function PanelIcon({ name, spinning = false }: { name: "refresh" | "accounts" | "pool" | "info" | "layers" | "settings" | "open" | "collapse"; spinning?: boolean }) {
+function PanelIcon({ name, spinning = false }: { name: "refresh" | "accounts" | "pool" | "layers" | "settings" | "open" | "collapse"; spinning?: boolean }) {
   if (name === "refresh") return <BbIcon name="RotateCcw" className={`limits-icon${spinning ? " limits-icon--spin" : ""}`} aria-hidden="true" />;
   const paths = {
     accounts: <><circle cx="9" cy="8" r="3" /><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6M18 15a5 5 0 0 1 3 4v2" /></>,
     pool: <><path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5" /></>,
-    info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7h.01" /></>,
     settings: <><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></>,
     open: <><path d="M14 3h7v7M21 3l-9 9M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5"/></>,
     collapse: <path d="m6 9 6 6 6-6"/>,
@@ -153,13 +152,6 @@ function ProviderMark({ id, name }: { id: string; name: string }) {
   const brand = providerBrand(id, name);
   if (brand) return <ProviderBrandIcon brand={brand} className="limits-mark-icon" />;
   return <span className="limits-mark-letter" aria-hidden="true">{id.includes("codex") ? "⌘" : name.slice(0, 1).toUpperCase()}</span>;
-}
-
-function Explanation({ children, text, className = "" }: { children: React.ReactNode; text: string; className?: string }) {
-  return <details className={`limits-explanation ${className}`}>
-    <summary>{children}</summary>
-    <p className="limits-explanation-copy">{text}</p>
-  </details>;
 }
 
 function resetAccountLabel(account: ResetAccount): string {
@@ -183,13 +175,13 @@ function NextReset({ summary, now }: { summary: NextWeeklyReset; now: number }) 
   const prioritize = summary.accounts.some(account => account.prioritize);
   const details = summary.accounts.map(account => `${account.label}：${resetAccountLabel(account)}${account.prioritize ? "，建议先用" : ""}${account.state === "unknown" ? `（${account.reason}）` : ""}`).join("；")
     + (summary.unknownAccounts > 0 ? `；另有 ${summary.unknownAccounts} 个账号的周窗口或重置时间未知。` : "");
-  return <Explanation text={details} className="limits-reset limits-next-reset"><span role="note" aria-label={`${prefix}账号：${countdown}。${details}`} title={details}>
+  return <div className="limits-reset limits-next-reset" role="note" aria-label={`${prefix}账号：${countdown}。${details}`} title={details}>
     <span className="limits-next-reset-time">{prefix}：{countdown}</span>
     <span className="limits-next-reset-divider" aria-hidden="true"> · </span>
     <span className="limits-next-reset-count">{summary.accounts.length} 个账号 · </span>
     <span className="limits-next-reset-state" data-state={counts.unknown === summary.accounts.length ? "unknown" : counts.exhausted === summary.accounts.length ? "exhausted" : "available"}>{states.map((state, index) => <span key={state} className={states.length > 1 ? "limits-next-reset-category" : undefined}>{state}{index < states.length - 1 ? "、" : ""}</span>)}</span>
     {prioritize && <span className="limits-next-reset-priority">建议先用</span>}
-  </span></Explanation>;
+  </div>;
 }
 
 function WindowMeter({ window, now, mode }: { window: MeterWindow; now: number; mode: DisplayMode }) {
@@ -202,7 +194,7 @@ function WindowMeter({ window, now, mode }: { window: MeterWindow; now: number; 
   return <li className="limits-meter" data-pace={window.pace?.level} data-tone={window.partial ? "unknown" : quotaTone(window.usedPercent, window.pace)} data-depleted={!window.partial && depleted || undefined} data-warning={!window.partial && remaining <= 20 && !depleted || undefined}>
     <div className="limits-meter-heading">
       <div className="limits-meter-title">
-        <span className="limits-meter-label" title={window.displayLabel ?? shortWindowLabel(label)}>{window.partial ? "已获取账号的" : ""}{window.displayLabel ?? shortWindowLabel(label)}</span>
+        <span className="limits-meter-label" title={window.displayLabel ?? shortWindowLabel(label)}>{window.displayLabel ?? shortWindowLabel(label)}</span>
       </div>
       <span className="limits-meter-number">{`${formatQuotaPercent(percent, window.pooled ? 1 : 0)}%`}</span>
     </div>
@@ -212,8 +204,8 @@ function WindowMeter({ window, now, mode }: { window: MeterWindow; now: number; 
         : window.recovery && window.recovery.usedPercent > 0 ? <RecoverySegments recovery={window.recovery} mode={mode} now={now} /> : <div className="limits-meter-fill" style={{ width: `${percent}%` }} />}
     </div>
     {advice && <div className="limits-meter-advice">
-      <Explanation text={advice.reason}><span className="limits-pace" data-level={advice.level} role="note"
-          aria-label={`周额度建议：${advice.label}。${window.pooled && !advice.prioritize ? "整池节奏。" : ""}${advice.reason}`} title={advice.reason}>{window.pooled && !window.partial ? <><span className="limits-pace-scope">{advice.prioritize ? "使用建议" : "整池节奏"}</span><span>{advice.label}</span></> : advice.label}</span></Explanation>
+      <span className="limits-pace" data-level={advice.level} role="note"
+          aria-label={`周额度建议：${advice.label}。${window.pooled && !advice.prioritize ? "整池节奏。" : ""}${advice.reason}`} title={advice.reason}>{advice.label}</span>
     </div>}
     {window.nextReset
       ? <><NextReset summary={window.nextReset} now={now} />{window.detail && <p className="limits-reset limits-pool-coverage">{window.detail}</p>}</>
@@ -298,7 +290,7 @@ function QuotaWindows({ providerId, windows, now, mode }: {
         {group.sessions.length > 0 && <ul className="limits-sessions" aria-label={`${family ? `${family} ` : ""}5h 短期限制`}>
           {group.sessions.map((window, index) => <SessionStatus key={`${window.label}-${index}`} window={window} now={now} mode={mode} />)}
         </ul>}
-        {!family && modelWindows.length > 0 && <div role="group" aria-label="模型周上限" className="limits-caps">
+        {!family && modelWindows.length > 0 && <div role="group" aria-label="模型周上限" title="模型用量同时计入总周额度，百分比不可相加" className="limits-caps">
           <ul>{modelWindows.map((window, index) => <ModelCap key={`${window.label}-${index}`} window={window} now={now} mode={mode} />)}</ul>
         </div>}
       </div>;
@@ -312,14 +304,14 @@ function poolWindowDetail(window: PoolWindow, totalAccounts: number, failedAccou
     window.exhausted > 0 ? `${window.accounts < totalAccounts ? "已获取账号中" : "全池 "}${window.exhausted} 账号已耗尽` : ""].filter(Boolean).join(" · ");
 }
 
-function PoolUsage({ provider, now, mode, unassigned = 0, queryFailures = 0 }: { provider: PanelProvider; now: number; mode: DisplayMode; unassigned?: number; queryFailures?: number }) {
+function PoolUsage({ provider, now, mode, showFailures, unassigned = 0, queryFailures = 0 }: { provider: PanelProvider; now: number; mode: DisplayMode; showFailures: boolean; unassigned?: number; queryFailures?: number }) {
   const groups = useMemo(() => groupAccountPools(provider.id, providerAccounts(provider)), [provider]);
   return <div className="limits-pools">
     {groups.map(group => <section key={group.id}
       className="limits-pool"
       aria-label={group.label ? `${group.label} 的池额度` : undefined}>
-      <h3 className="limits-pool-label"><PanelIcon name="pool" />{group.label ?? "资源池"}<span className="limits-pool-count">{group.accounts.length} 个账号汇总</span></h3>
-      {group.note && <p className="limits-message" role="note">{group.note}</p>}
+      <h3 className="limits-pool-label" title={group.note}><PanelIcon name="pool" />{group.label ?? "资源池"}<span className="limits-pool-count">{group.accounts.length} 个账号汇总</span>{group.estimated && <span>含估算</span>}</h3>
+      <UnknownAccounts accounts={group.accounts} now={now} showFailures={showFailures} />
       <PoolGroupUsage providerId={provider.id} accounts={group.accounts} providerUsage={provider.usage} updatedAt={provider.updatedAt} now={now} mode={mode} queryFailures={queryFailures} unassigned={unassigned} />
     </section>)}
   </div>;
@@ -358,10 +350,10 @@ function PoolGroupUsage({ providerId, accounts, providerUsage, updatedAt, now, m
   }, [accounts, coverageAccounts, now, providerId, queryFailures, unassigned, updatedAt]);
   if (computed.pool.status !== "ok") {
     const message = accounts.length === 0 && providerUsage.status === "error" ? providerUsage.message : computed.pool.message;
-    return <><UnknownAccounts accounts={accounts} now={now} /><p className="limits-message limits-message--error">{message}</p></>;
+    return <p className="limits-message limits-message--error">{message}</p>;
   }
-  if (!computed.windows || computed.windows.length === 0) return <><UnknownAccounts accounts={accounts} now={now} /><p className="limits-message">未报告额度窗口。</p></>;
-  return <><UnknownAccounts accounts={accounts} now={now} /><QuotaWindows providerId={providerId} windows={computed.windows} now={now} mode={mode} /></>;
+  if (!computed.windows || computed.windows.length === 0) return <p className="limits-message">未报告额度窗口。</p>;
+  return <QuotaWindows providerId={providerId} windows={computed.windows} now={now} mode={mode} />;
 }
 
 function Usage({ providerId, usage, now, mode, updatedAt = null }: { providerId: string; usage: ProviderSnapshot["providers"][number]["usage"]; now: number; mode: DisplayMode; updatedAt?: string | null }) {
@@ -385,20 +377,18 @@ function Usage({ providerId, usage, now, mode, updatedAt = null }: { providerId:
   return <p className="limits-message limits-message--error">{usage.status === "error" ? usage.message : messages[usage.status]}</p>;
 }
 
-function UnknownAccounts({ accounts, now }: { accounts: readonly PanelProvider["accounts"][number][]; now: number }) {
-  const missing = accounts.filter(account => account.usage.status !== "ok");
+function UnknownAccounts({ accounts, now, showFailures }: { showFailures: boolean; accounts: readonly PanelProvider["accounts"][number][]; now: number }) {
+  const missing = accounts.filter(account => account.usage.status !== "ok" && (showFailures || account.lastKnown));
   if (!missing.length) return null;
-  const hasHistory = missing.some(account => account.lastKnown?.usage.windows.length);
-  return <details className="limits-unknown-accounts" open={hasHistory}>
-    <summary>{missing.length} 个账号未获取当前额度{hasHistory && " · 上次数据"}</summary>
-    {missing.map(account => <p key={account.key}>{account.label}：{account.usage.status === "error" ? "查询失败，额度未知；查询失败不代表账号不能使用。" : account.usage.status === "expired" ? "登录已过期，需重新登录。" : account.usage.status === "unauthenticated" ? "尚未登录，需登录。" : "所需组件未安装。"}{account.lastKnown
-      ? <>上次成功更新于 {new Date(account.lastKnown.updatedAt).toLocaleString()}；{account.lastKnown.usage.windows.map(window =>
+  return <div className="limits-unknown-accounts">
+    {missing.map(account => <p key={account.key}>{account.label}：{account.usage.status === "error" ? "查询失败" : account.usage.status === "expired" ? "登录已过期" : account.usage.status === "unauthenticated" ? "尚未登录" : "所需组件未安装"}{account.lastKnown
+      ? <> · 上次更新 {new Date(account.lastKnown.updatedAt).toLocaleString()}；{account.lastKnown.usage.windows.map(window =>
         <span key={window.id ?? normalizeCliproxyWindow(window.label).id}>
           {normalizeCliproxyWindow(window.label).label}：上次{isWeeklyBudget(window.label) ? "周" : ""}剩余 {formatQuotaPercent(100 - window.usedPercent, 1)}%（非当前额度）
           {window.resetsAt && Date.parse(window.resetsAt) <= now && " · 已过重置时间，额度待更新"}
         </span>)}</>
-      : "暂无成功查询记录"}。</p>)}
-  </details>;
+      : null}</p>)}
+  </div>;
 }
 
 function AccountUsage({ provider, now, mode, hideFailures = false }: { provider: PanelProvider; now: number; mode: DisplayMode; hideFailures?: boolean }) {
@@ -424,7 +414,7 @@ function AccountUsage({ provider, now, mode, hideFailures = false }: { provider:
         ? account.usage.windows.length === 0
           ? <p className="limits-message">未报告额度窗口。</p>
           : <QuotaWindows providerId={provider.id} windows={accountWindows(account, now, provider.updatedAt)} now={now} mode={mode} />
-        : <><UnknownAccounts accounts={[account]} now={now} /><Usage providerId={provider.id} usage={account.usage} now={now} mode={mode} /></>}
+        : <Usage providerId={provider.id} usage={account.usage} now={now} mode={mode} />}
     </section>)}
   </div>;
 }
@@ -432,15 +422,6 @@ function AccountUsage({ provider, now, mode, hideFailures = false }: { provider:
 function accountCountLabel(planLabel: string | null): string | null {
   const match = planLabel?.match(/(\d+\/\d+)\s+accounts$/u);
   return match?.[1] ?? planLabel;
-}
-
-function ModelLimitNote({ provider }: { provider: PanelProvider }) {
-  if (!["claude", "claude-code", "cliproxy-claude", "account-pool:claude-code"].includes(provider.id)) return null;
-  const windows = provider.accounts.length > 0
-    ? provider.accounts.flatMap(account => account.usage.status === "ok" ? account.usage.windows.map(window => ({ ...window, accountLabel: null })) : [])
-    : provider.usage.status === "ok" ? provider.usage.windows : [];
-  if (!windows.some(window => modelWeeklyName(displayWindowLabel(window)) !== null)) return null;
-  return <p className="limits-footnote"><PanelIcon name="info" /><span>模型上限不是额外额度：订阅内使用同时计入总周，百分比分别计算，不可相加。总周缺失时，总余量未知。</span></p>;
 }
 
 const sourceNames: Record<QuotaSourceId, string> = { cliproxy: "CLI Proxy", "account-pool": "BB Account Pooler", "bb-providers": "BB 已有账户" };
@@ -507,7 +488,7 @@ function AccountLimitsPanel({ store }: { store: QuotaUiStore }) {
       <header className="limits-hero">
         <div className="limits-title-wrap">
           <div className="limits-emblem"><QuotaMark /></div>
-          <div><h1 className="limits-title">账户额度</h1><p className="limits-subtitle">订阅窗口与模型上限，一处查看。</p></div>
+          <h1 className="limits-title">账户额度</h1>
         </div>
         <div className="limits-overview" aria-label="额度记录概览">
           <div className="limits-stat"><span className="limits-stat-number">{snapshot ? providers.length : "—"}</span><span className="limits-stat-label">接入服务</span></div>
@@ -529,9 +510,6 @@ function AccountLimitsPanel({ store }: { store: QuotaUiStore }) {
       </div>
       <div className="limits-preferences"><label className="limits-preference"><input type="checkbox" checked={hideFailures} onChange={event => setHideFailures(event.target.checked)} />隐藏获取失败</label>
       <ReminderCheckbox full /></div>
-      {providers.length > 0 && <p className="limits-recovery-legend"><span className="limits-recovery-key" aria-hidden="true" />{mode === "used"
-        ? "已用部分按预计恢复批次分段，深色较近、浅色较远；斜纹为时间未知或待刷新。"
-        : "实色为当前剩余，浅色分段为预计恢复（由近到远）；斜纹为时间未知或待刷新。"}</p>}
       {error && <p role="alert" className="limits-alert">{error}</p>}
       {!snapshot && loading && <p className="limits-loading" role="status"><PanelIcon name="refresh" spinning />正在读取账户额度…</p>}
       {snapshot && snapshot.machines.length === 0 && <p className="limits-empty">{rawSnapshot?.machines.length ? "暂无可显示的额度。可关闭隐藏获取失败查看失败记录。" : "暂无已接入的额度来源。请在 BB 配置支持额度查询的账户，也可接入 Account Pooler 或 CLI Proxy。"}</p>}
@@ -547,7 +525,6 @@ function AccountLimitsPanel({ store }: { store: QuotaUiStore }) {
             <div className={`limits-provider-mark${provider.id.includes("claude") ? " limits-provider-mark--claude" : provider.id.includes("codex") ? " limits-provider-mark--codex" : ""}`}><ProviderMark id={provider.id} name={provider.displayName} /></div>
             <div className="limits-provider-title">
               <h2 className="limits-provider-name">{provider.displayName}</h2>
-              <span className="limits-source-badge">{machine.source === "bb-providers" ? "BB 已有账户" : machine.source === "account-pool" ? "Account Pooler" : "Cliproxy"}</span>
               {provider.usage.status === "ok" && accountCountLabel(provider.usage.planLabel) && <span className="limits-provider-count">{accountCountLabel(provider.usage.planLabel)}</span>}
             </div>
             <div className="limits-provider-actions">
@@ -557,9 +534,8 @@ function AccountLimitsPanel({ store }: { store: QuotaUiStore }) {
               </button>
             </div>
           </header>
-          <div className="limits-provider-body"><PoolUsage provider={provider} now={now} mode={mode} />
+          <div className="limits-provider-body"><PoolUsage showFailures={!hideFailures && view === "pool"} provider={provider} now={now} mode={mode} />
             {view === "accounts" && <section className="limits-account-details" aria-label="账号详情"><h3>账号详情</h3><AccountUsage provider={provider} now={now} mode={mode} hideFailures={hideFailures} /></section>}</div>
-          <ModelLimitNote provider={provider} />
         </article>)}
       </section>)}
       </SourceGroup>)}
@@ -626,11 +602,9 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
         tier: type.label?.replace(/^Google AI /iu, "") ?? null,
         service: provider.displayName.replace(" (SDK)", "").replace(/^Gemini · /u, ""),
         name: `${provider.displayName}${type.label ? ` · ${type.label.replace(/^Google AI /iu, "")}` : ""}`,
-        note: type.note,
       };
     }))) ?? [], [snapshot, now]);
   const active = entries.find(entry => entry.key === selected) ?? entries.find(entry => providerAccounts(entry.provider).some(account => account.usage.status === "ok")) ?? entries[0];
-  const activeMetrics = active ? active.rawMetrics : [];
   const activeOrderedAccounts = useMemo(() => {
     if (view !== "accounts" || !active) return [];
     const accounts = active.provider.accounts;
@@ -647,7 +621,6 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
         <div className="limits-compact-options">
           <label><input type="checkbox" checked={hideFailures} onChange={event => setHideFailures(event.target.checked)} />隐藏失败</label>
           <ReminderCheckbox />
-          <span>按池汇总，已用 80% / 95% 时提醒</span>
         </div>
       </details>
       <button type="button" className="limits-compact-action" aria-label="完整页面" title="打开完整页面" onClick={() => { navigate.toPluginPanel("account-limits"); dismiss(); }}><PanelIcon name="open" /></button>
@@ -682,24 +655,20 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
         return <button type="button" key={entry.key} className="limits-compact-service" data-overview={overview || undefined} data-tone={metrics.length === 1 ? metrics[0]!.tone : "normal"} aria-pressed={entry.key === active?.key}
           aria-label={entry.name}
           title={`${entry.machine.displayName} · ${sourceNames[entry.machine.source ?? "cliproxy"]}${summary ? ` · ${summary}（池汇总，各项分别统计） · ${detail}` : ""}`}
-          onClick={() => setSelected(entry.key)}><span className="limits-compact-service-identity"><span className="limits-compact-service-heading"><ProviderMark id={entry.provider.id} name={entry.provider.displayName} /><span className="limits-compact-service-name">{entry.tier ?? entry.service}</span></span><span className="limits-compact-service-subtitle">{entry.tier ? entry.service : entry.accountCount > 1 ? `${entry.accountCount} 个账号` : "额度"}</span></span>{metrics.length > 1 ? <span className="limits-compact-service-metrics">{metrics.map(metric => <span key={metric.key} className="limits-compact-service-metric" data-tone={metric.tone}><span>{metric.label === "C/G周" ? "C/GPT" : metric.label}</span><strong className={metrics.length === 1 ? "limits-compact-service-value" : undefined}>{metricValue(metric)}</strong></span>)}</span> : <span className="limits-compact-service-value">{metrics[0] ? metricValue(metrics[0]) : "—"}</span>}</button>;
+          onClick={() => setSelected(entry.key)}><span className="limits-compact-service-identity"><span className="limits-compact-service-heading"><ProviderMark id={entry.provider.id} name={entry.provider.displayName} /><span className="limits-compact-service-name">{entry.tier ?? entry.service}</span></span>{(entry.tier || (entry.accountCount > 1 && !metrics.some(metric => metric.partial))) && <span className="limits-compact-service-subtitle">{entry.tier ? entry.service : `${entry.accountCount} 个账号`}</span>}</span>{metrics.length > 1 ? <span className="limits-compact-service-metrics">{metrics.map(metric => <span key={metric.key} className="limits-compact-service-metric" data-tone={metric.tone}><span>{metric.label === "C/G周" ? "C/GPT" : metric.label}</span><strong className={metrics.length === 1 ? "limits-compact-service-value" : undefined}>{metricValue(metric)}</strong></span>)}</span> : <span className="limits-compact-service-value">{metrics[0] ? metricValue(metrics[0]) : "—"}</span>}</button>;
       })}
     </div>}
     <div className="limits-compact-body">
       {active ? <>
         {active.machine.error && <p role="alert" className="limits-alert">{active.machine.error}</p>}
         {active.machine.status === "disconnected" ? <p className="limits-empty">此机器未连接，无法读取额度。</p> : <>
-          <div className="limits-compact-context"><span title={`${sourceNames[active.machine.source ?? "cliproxy"]} · ${active.machine.displayName}`}>{sourceNames[active.machine.source ?? "cliproxy"]}</span><span>{mode === "used" ? "已用额度" : "剩余额度"} · {view === "accounts" ? "池 · 账号详情" : "池"}</span></div>
-          {activeMetrics.filter(metric => metric.partial).map(metric => <p key={metric.key} className="limits-partial-note" role="note">
-            {incompleteQuotaMessage(metric.reportingAccounts, metric.totalAccounts, metric.failedAccounts, metric.unavailableAccounts)}
-          </p>)}
-          <PoolUsage provider={active.provider} now={now} mode={mode} />
+          <div className="limits-compact-context"><span title={`${sourceNames[active.machine.source ?? "cliproxy"]} · ${active.machine.displayName}`}>{sourceNames[active.machine.source ?? "cliproxy"]}</span></div>
+          <PoolUsage showFailures={!hideFailures && view === "pool"} provider={active.provider} now={now} mode={mode} />
           {view === "accounts" && <section className="limits-account-details" aria-label="账号详情"><h3>账号详情</h3>{active.provider.accounts.length ? activeOrderedAccounts.map(account => <section key={account.key} className="limits-compact-account" aria-label={`${account.label} 的额度`}>
             <div className="limits-compact-identity"><h3 title={account.label}>{account.label}</h3>{account.usage.status === "ok" && account.usage.planLabel && <span title={account.usage.planLabel}>{account.usage.planLabel}</span>}</div>
             {account.usage.status === "ok" ? account.usage.windows.length ? <QuotaWindows providerId={active.provider.id} windows={accountWindows(account, now, active.provider.updatedAt).map(window => ({ ...window, displayLabel: shortWindowLabel(window.label) === "周" ? "周额度" : undefined }))} now={now} mode={mode} /> : <p className="limits-message">未报告额度窗口。</p>
-              : <><UnknownAccounts accounts={[account]} now={now} /><Usage providerId={active.provider.id} usage={account.usage} now={now} mode={mode} /></>}
+              : <Usage providerId={active.provider.id} usage={account.usage} now={now} mode={mode} />}
           </section>) : <AccountUsage provider={active.provider} now={now} mode={mode} hideFailures={hideFailures} />}</section>}
-          <ModelLimitNote provider={active.provider} />
         </>}
       </> : <p className="limits-empty">{loading ? "正在读取额度…" : rawSnapshot?.machines.length ? "暂无可显示的额度，可关闭隐藏失败查看详情。" : "暂无已接入的额度来源。"}</p>}
       {!hideFailures && snapshot?.machines.filter(machine => machine.providers.length === 0 && machine.error).map(machine => <p key={`${machine.source}:${machine.id}`} className="limits-alert">{machine.displayName}：{machine.error}</p>)}
@@ -727,7 +696,7 @@ function ReminderCheckbox({ full = false }: { full?: boolean }) {
   return <label className={full ? "limits-preference" : undefined}>
     <input type="checkbox" checked={values?.reminders === true} disabled={!values || saving}
       onChange={event => void save(event.target.checked)} />
-    {full ? "资源池提醒（已用 80% / 95%）" : "资源池提醒"}
+    {full ? "资源池提醒（已用 80% / 95%）" : "资源池提醒 80% / 95%"}
   </label>;
 }
 
