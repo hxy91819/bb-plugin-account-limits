@@ -83,7 +83,7 @@ export const panelStyles = `
 .limits-panel .limits-pace[data-level=exhausted] { color: var(--limits-danger-text); border-color: color-mix(in srgb, var(--destructive) 20%, var(--card)); background: color-mix(in srgb, var(--destructive) 5%, var(--card)); }
 .limits-panel .limits-pace[data-level=unknown] { border-style: dashed; background: transparent; }
 .limits-panel .limits-meter-number { font-size: 15px; font-weight: 600; letter-spacing: -.04em; line-height: 1.1; font-variant-numeric: tabular-nums; flex-shrink: 0; }
-.limits-panel .limits-meter-track { height: 4px; overflow: hidden; border-radius: 9px; background: color-mix(in srgb, var(--muted) 70%, var(--card)); }
+.limits-panel .limits-meter-track { height: 4px; overflow: hidden; border-radius: 9px; background: color-mix(in oklab, var(--foreground) 14%, transparent); }
 .limits-panel .limits-meter-fill { height: 100%; border-radius: inherit; background: var(--limits-fill); transition: width .3s ease; }
 .limits-panel .limits-meter[data-tone=generous] { --limits-fill: var(--success); }
 .limits-panel .limits-meter[data-tone=generous] .limits-meter-number { color: var(--limits-success-text); }
