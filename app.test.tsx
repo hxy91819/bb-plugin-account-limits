@@ -26,6 +26,11 @@ function resetLegacyPreferences() {
   dom.window.localStorage.setItem("account-limits.view", "accounts");
 }
 
+function paintedPercent(meter: HTMLElement) {
+  const painted = Array.from(meter.querySelectorAll<HTMLElement>(":scope > *")).filter(segment => dom.window.getComputedStyle(segment).background !== "rgba(0, 0, 0, 0)");
+  return painted.reduce((sum, segment) => sum + parseFloat(segment.style.width), 0);
+}
+
 function setAccountDetails(root: Pick<ReturnType<typeof within>, "getByRole">, show: boolean) {
   const scope = "container" in root ? within(root.container as HTMLElement) : root;
   const checkbox = scope.getByRole("checkbox", { name: "显示账号详情" }) as HTMLInputElement;
@@ -72,6 +77,7 @@ test("Claude full and compact views share one estimated weekly pool and keep acc
       const fable = root.getByRole("progressbar", { name: label });
       assert.equal(fable.getAttribute("aria-valuetext"), `约 ${value}%，覆盖 7/7`);
       assert.equal(Number(fable.getAttribute("aria-valuenow")).toFixed(1), value);
+      assert.equal(paintedPercent(fable).toFixed(1), value);
       assert.ok(root.getByText(`≈${value}%`));
       const schedule = root.getByRole("group", { name: "预计恢复 Fable 周额度" });
       assert.match(schedule.textContent!, /后 \+18\.2%$/u);
@@ -194,6 +200,7 @@ test("两种来源的池恢复分段直接显示时间和增量，切换模式�
     assert.ok(group.getByTitle(/预计恢复 13.3 个百分点 · 预计剩余 100%/u));
     const widths = () => Array.from(weekly().querySelectorAll<HTMLElement>("[title]"), segment => Number(parseFloat(segment.style.width).toFixed(1)));
     assert.deepEqual(widths(), [20, 66.7, 13.3]);
+    assert.equal(paintedPercent(weekly()), 20);
     const schedule = group.getByRole("group", { name: "预计恢复周额度" });
     assert.equal(schedule.textContent, "24h 内 +80%");
     const brace = schedule.querySelector("svg")!;
@@ -203,6 +210,7 @@ test("两种来源的池恢复分段直接显示时间和增量，切换模式�
     await act(async () => { slot.getByRole("button", { name: "已用（Used）" }).click(); });
     assert.equal(weekly().getAttribute("aria-valuenow"), "80");
     assert.deepEqual(widths(), [13.3, 66.7]);
+    assert.equal(paintedPercent(weekly()).toFixed(1), "80.0");
     assert.match(weekly().lastElementChild!.getAttribute("title")!, /预计恢复 66.7 个百分点 · 预计剩余 86.7%/u);
     assert.equal(schedule.textContent, "24h 内 +80%");
     assert.equal(brace.style.marginLeft, "0%");
