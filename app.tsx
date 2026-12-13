@@ -4,7 +4,7 @@ import { definePluginApp, experimental_Icon as BbIcon, experimental_usePluginId,
 import type { AccountLimitsPanelSnapshot, QuotaAccount, ProviderSnapshot, QuotaSourceId } from "./contract.js";
 import { aggregateCliproxyPool, groupAccountPools, normalizeCliproxyWindow, orderQuotaWindows, verifiedAccountPlan, type PoolWindow } from "./pool.js";
 import { AntigravityIcon, GrokIcon, ProviderBrandIcon, providerBrand } from "./provider-icons.js";
-import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, quotaProviderRefreshInput, compactServiceSummaries, compactServiceTypes, orderAccountsByReset, quotaTone, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
+import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, quotaProviderRefreshInput, compactServiceSummaries, compactServiceTypes, isCodexQuotaProvider, orderAccountsByReset, quotaTone, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
 import { useQuotaData, useQuotaPreference, useQuotaChoicePreference } from "./quota-ui.js";
 import { panelStyles } from "./panel-styles.js";
 import { buildPoolRecovery, type PoolRecovery, type PoolRecoveryStep } from "./pool-recovery.js";
@@ -570,6 +570,13 @@ function AccountLimitsPanel({ store }: { store: QuotaUiStore }) {
   </main>;
 }
 
+function compactPriority(provider: PanelProvider) {
+  const brand = providerBrand(provider.id, provider.displayName);
+  if (brand === "claude") return 0;
+  if (brand === "antigravity") return 1;
+  return isCodexQuotaProvider(provider.id) ? 2 : 3;
+}
+
 function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void }) {
   const panelRef = useRef<HTMLElement>(null);
   usePanelStyles(panelRef);
@@ -630,7 +637,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
         service: provider.displayName.replace(/^Antigravity \(AGY\)$/u, "AGY").replace(" (SDK)", "").replace(/^Gemini · /u, ""),
         name: `${provider.displayName}${type.label ? ` · ${type.label.replace(/^Google AI /iu, "")}` : ""}`,
       };
-    }))) ?? [], [snapshot, now]);
+    }))).sort((a, b) => compactPriority(a.provider) - compactPriority(b.provider)) ?? [], [snapshot, now]);
   const active = entries.find(entry => entry.key === selected) ?? entries.find(entry => providerAccounts(entry.provider).some(account => account.usage.status === "ok")) ?? entries[0];
   const activeOrderedAccounts = useMemo(() => {
     if (view !== "accounts" || !active) return [];

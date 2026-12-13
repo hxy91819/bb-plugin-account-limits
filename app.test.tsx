@@ -1947,3 +1947,26 @@ test("只有一批在未来 24 小时内恢复时，括号标注该批倒计时�
   assert.match(schedule.title, /Demo 1 .*30 个百分点/u);
   assert.equal(schedule.querySelector("svg")!.style.width, "30%");
 });
+
+test("小窗跨来源优先排列 Claude、AGY、Codex，其余服务保留原顺序", async t => {
+  installTestPluginRuntime(); dom.window.localStorage.clear();
+  const app = await loadPluginApp(() => import("./app.js"));
+  const footer = app.experimentalSidebarFooterItems[0]!;
+  if (footer.kind !== "disclosure") throw new Error("Missing compact panel");
+  const provider = (id: string, displayName: string) => ({ id, displayName, updatedAt: null, accounts: [],
+    usage: { status: "ok" as const, planLabel: null, windows: [{ accountLabel: null, label: "Weekly limit", usedPercent: 10, resetsAt: null }] } });
+  const snapshot: AccountLimitsPanelSnapshot = { machines: [
+    { id: "local", source: "bb-providers", displayName: "Local", status: "connected", error: null,
+      providers: [provider("cursor", "Cursor"), provider("acp-agy", "AGY")] },
+    { id: "proxy", source: "cliproxy", displayName: "Proxy", status: "connected", error: null,
+      providers: [provider("cliproxy-grok", "Grok"), provider("cliproxy-claude", "Claude")] },
+    { id: "pool", source: "account-pool", displayName: "Pool", status: "connected", error: null,
+      providers: [provider("account-pool:codex", "Codex")] },
+  ] };
+  const slot = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
+  t.after(() => slot.lifecycle.unmount());
+  const claude = await slot.findByRole("button", { name: "Claude" });
+  assert.equal(claude.getAttribute("aria-pressed"), "true");
+  assert.deepEqual(within(slot.getByLabelText("额度服务")).getAllByRole("button").map(button => button.getAttribute("aria-label")),
+    ["Claude", "AGY", "Codex", "Cursor", "Grok"]);
+});
