@@ -175,7 +175,7 @@ export function quotaAlerts(snapshot: AccountLimitsPanelSnapshot): QuotaAlert[] 
         const key = JSON.stringify([machine.source ?? "cliproxy", machine.id, provider.id, "pool", group.id, window.id]);
         const level = window.usedPercent >= 95 ? 2 : window.usedPercent >= 80 ? 1 : 0;
         const label = quotaWindowDisplayLabel(provider.id, window.label)
-          ?? (window.label === "scoped" ? "Fable 周上限" : window.label === "Opus 7d" ? "Opus 周上限" : window.label.replace(/\b7d$/u, "周额度"));
+          ?? (window.label === "scoped" ? "模型周上限" : /^(?:Opus|Fable) 7d$/u.test(window.label) ? window.label.replace("7d", "周上限") : window.label.replace(/\b7d$/u, "周额度"));
         return [{ key, level, resetsAt: sharedReset,
           title: `${provider.displayName} · ${machine.displayName}${group.label ? ` · ${group.label}` : ""} 资源池 · ${label} 已用 ${formatQuotaPercent(window.usedPercent, 1)}%${level === 2 ? "，额度紧张" : "，请留意余量"}（${window.accounts} 个账号汇总）` }];
       });

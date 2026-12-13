@@ -258,6 +258,9 @@ export const panelStyles = `
 .limits-panel .limits-weekly .limits-meter-number { font-size: 21px; font-weight: 650; }
 .limits-panel .limits-weekly .limits-meter-track { height: 9px; }
 .limits-panel .limits-pool .limits-weekly .limits-meter-track { height: 12px; }
+.limits-panel .limits-fable { margin-top: 12px; font-size: 12px; font-weight: 550; }
+.limits-panel .limits-fable .limits-meter-number { font-size: 15px; }
+.limits-panel .limits-fable .limits-meter-track { height: 6px; }
 .limits-panel .limits-forecast { margin: 3px 0; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
 .limits-panel .limits-forecast svg { display: block; height: 9px; overflow: visible; }
 .limits-panel .limits-forecast span { display: block; margin-left: clamp(0px, var(--brace-center) - 6em, 100% - 12em); width: min(12em, 100%); text-align: center; line-height: 1.6; }

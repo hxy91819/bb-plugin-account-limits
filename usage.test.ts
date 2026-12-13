@@ -622,3 +622,16 @@ test("metadata cache reuses Claude profile plans and Antigravity projects, refre
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Claude preserves the actual scoped model and precise utilization without treating null as unused", () => {
+  const result = normalizeClaudeUsage({ limits: [
+    { kind: "weekly_all", percent: 81, percent_precise: 80.3 },
+    { kind: "weekly_scoped", scope: { model: { display_name: "Opus" } }, percent: 98 },
+    { kind: "weekly_scoped", scope: { model: { display_name: "Fable" } }, percent: 34, percent_precise: 33.1 },
+    { kind: "weekly_scoped", scope: { model: { display_name: "Sonnet" } }, percent: null },
+  ] }, { provider: "claude", label: "Demo" });
+  assert.ok(result.supported && result.usage.status === "ok");
+  assert.deepEqual(result.usage.windows.map(window => [window.label, window.usedPercent]), [
+    ["Weekly limit", 80.3], ["Weekly Opus limit", 98], ["Weekly Fable limit", 33.1],
+  ]);
+});

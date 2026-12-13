@@ -254,6 +254,10 @@ function withClaudePlan(result: ProviderUsageResult, planLabel: string | null, c
 
 function labelForClaudeLimit(limit: JsonRecord): string {
   const kind = asString(limit.kind) ?? asString(limit.group) ?? "quota";
+  if (kind === "weekly_scoped" || kind === "weekly") {
+    const model = asString(asRecord(asRecord(limit.scope)?.model)?.display_name)?.trim();
+    if (model) return `Weekly ${model} limit`;
+  }
   const labels: Record<string, string> = {
     session: "5-hour limit",
     weekly_all: "Weekly limit",
@@ -266,7 +270,9 @@ export function normalizeClaudeUsage(raw: unknown, account: CliproxyUsageAccount
   const response = asRecord(raw);
   const limits = response && Array.isArray(response.limits) ? response.limits.map(asRecord).filter((value): value is JsonRecord => value !== null) : [];
   const windows = limits.flatMap(limit => {
-    const usedPercent = Number(limit.percent);
+    const precise = limit.percent_precise;
+    const usedPercent = typeof precise === "number" && precise >= 0 && precise <= 100
+      ? precise : typeof limit.percent === "number" ? limit.percent : Number(asString(limit.percent)?.trim() || NaN);
     if (!Number.isFinite(usedPercent) || usedPercent < 0 || usedPercent > 100) return [];
     return [{ label: labelForClaudeLimit(limit), usedPercent, resetsAt: parseReset(limit.resets_at) }];
   });

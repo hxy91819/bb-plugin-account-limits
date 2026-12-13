@@ -74,7 +74,18 @@ export const accountLimitsHostContract = defineRpcContract({
   },
 });
 
+const fableWeeklySchema = z.object({
+  remainingPercent: z.number().min(0).max(100),
+  accountsWithRemaining: z.number().int().nonnegative(),
+  reportingAccounts: z.number().int().positive(),
+  totalAccounts: z.number().int().positive(),
+  validUntil: z.string().datetime(),
+}).strict();
+
+export type FableWeekly = z.infer<typeof fableWeeklySchema>;
+
 const panelProviderSchema = z.object({
+  fableWeekly: fableWeeklySchema.optional(),
   id: z.string().min(1),
   displayName: z.string().min(1),
   usage: quotaUsageSchema,

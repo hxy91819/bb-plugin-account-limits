@@ -1,4 +1,4 @@
-import type { QuotaAccount } from "./contract.js";
+import type { QuotaAccount, FableWeekly } from "./contract.js";
 
 /**
  * 池级聚合：同一供应商的账号合并为一个资源池；官方 Claude 周汇总带显式容量权重策略。
@@ -26,6 +26,7 @@ function normalizeBaseWindow(label: string): CliproxyWindowIdentity {
   if (text === "5-hour limit" || text === "five-hour limit" || text === "5h" || text === "session") return { id: "5h", kind: "five-hour", label: "5h" };
   if (text === "weekly limit" || text === "7d") return { id: "7d", kind: "weekly", label: "7d" };
   if (text === "daily limit") return { id: "1d", kind: "daily", label: "1d" };
+  if (text === "weekly fable limit") return { id: "scoped", kind: "custom", label: "Fable 7d" };
   if (text === "weekly scoped limit") return { id: "scoped", kind: "custom", label: "scoped" };
   if (text === "weekly opus limit") return { id: "opus-7d", kind: "custom", label: "Opus 7d" };
   if (text === "monthly limit") return { id: "30d", kind: "custom", label: "30d" };
@@ -109,6 +110,49 @@ function claudeWeeklyCapacity(account: QuotaAccount): { weight: number; estimate
   return team && Number.isFinite(Number(team[1])) ? { weight: Number(team[1]), estimated: true } : null;
 }
 
+export function isClaudeProvider(id: string): boolean {
+  return ["claude", "claude-code", "cliproxy-claude", "account-pool:claude-code"].includes(id);
+}
+
+export function isFableWeek(label: string): boolean {
+  return /^(?:weekly (?:· )?fable(?: limit)?|fable(?: 7d)?)$/iu.test(label);
+}
+
+export function estimateFableWeek(accounts: readonly QuotaAccount[], fallbackUpdatedAt: string | null, now: number): FableWeekly | undefined {
+  let totalAccounts = 0;
+  let reportingAccounts = 0;
+  let accountsWithRemaining = 0;
+  let capacity = 0;
+  let remaining = 0;
+  let validUntil = Infinity;
+  for (const account of accounts) {
+    const plan = verifiedAccountPlan(account)?.toLowerCase();
+    if (plan && (/^(?:pro|free)\b/u.test(plan) || /\bstandard\b/u.test(plan))) continue;
+    totalAccounts++;
+    const { usage } = account;
+    if (usage.status !== "ok" || usage.planLabel?.endsWith(" (cached)")) continue;
+    const weekly = usage.windows.find(window => normalizeCliproxyWindow(window.label).id === "7d");
+    const fable = usage.windows.find(window => isFableWeek(window.label));
+    if (!weekly || !fable) continue;
+    const timestamp = account.updatedAt === undefined ? fallbackUpdatedAt : account.updatedAt;
+    if (!timestamp) continue;
+    const observed = Date.parse(timestamp);
+    const expires = Math.min(observed + 3_600_000, weekly.resetsAt ? Date.parse(weekly.resetsAt) : Infinity,
+      fable.resetsAt ? Date.parse(fable.resetsAt) : Infinity);
+    if (!Number.isFinite(expires) || expires <= now || observed > now + 300_000) continue;
+    const weight = account.weight * (claudeWeeklyCapacity(account)?.weight ?? 1);
+    const available = Math.min(100 - fable.usedPercent, 2 * (100 - weekly.usedPercent));
+    capacity += weight;
+    remaining += weight * available;
+    reportingAccounts++;
+    if (available > 0) accountsWithRemaining++;
+    validUntil = Math.min(validUntil, expires);
+  }
+  if (!reportingAccounts) return undefined;
+  return { remainingPercent: Math.min(100, remaining / capacity), accountsWithRemaining,
+    reportingAccounts, totalAccounts, validUntil: new Date(validUntil).toISOString() };
+}
+
 const CLAUDE_WEEKLY_POOL = "claude-weighted-weekly";
 
 /** Same-service accounts stay in one pool; Claude applies explicit weekly capacity weights. */
@@ -123,7 +167,7 @@ export function groupProviderAccountTypes(providerId: string, accounts: readonly
     "周权重：Pro ×1、Max ×5、Ultra（原 Max 20x）×10。",
     ...(estimated.length ? [`Team 按账号报告倍率 ${multipliers.map(weight => `×${weight}`).join(" / ")} 估算（${estimated.length} 个账号），并非官方周额度比例。`] : []),
     ...(unknownOk.length ? [`另有 ${unknownOk.length} 个账号套餐未识别，按基础权重 ×1 估算。`] : []),
-    "仅合并全模型周额度；5h 和模型上限见账号明细。",
+    "总周额度按容量加权，5h 和模型上限见账号明细。",
   ];
   return [{ id: CLAUDE_WEEKLY_POOL, label: null, accounts, estimated: estimated.length > 0 || unknownOk.length > 0, note: parts.join("") }];
 }

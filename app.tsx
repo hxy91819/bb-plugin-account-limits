@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { definePluginApp, experimental_Icon as BbIcon, experimental_usePluginId, useBbNavigate, useSdk, useSettings } from "@get-bb/plugin-sdk/app";
-import type { AccountLimitsPanelSnapshot, QuotaAccount, ProviderSnapshot, QuotaSourceId } from "./contract.js";
-import { aggregateCliproxyPool, groupAccountPools, normalizeCliproxyWindow, orderQuotaWindows, verifiedAccountPlan, type PoolWindow } from "./pool.js";
+import type { AccountLimitsPanelSnapshot, FableWeekly, QuotaAccount, ProviderSnapshot, QuotaSourceId } from "./contract.js";
+import { aggregateCliproxyPool, groupAccountPools, isClaudeProvider, isFableWeek, normalizeCliproxyWindow, orderQuotaWindows, verifiedAccountPlan, type PoolWindow } from "./pool.js";
 import { AntigravityIcon, GrokIcon, ProviderBrandIcon, providerBrand } from "./provider-icons.js";
 import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, quotaProviderRefreshInput, compactServiceSummaries, compactServiceTypes, isCodexQuotaProvider, orderAccountsByReset, quotaTone, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
 import { useQuotaData, useQuotaPreference, useQuotaChoicePreference } from "./quota-ui.js";
@@ -52,7 +52,7 @@ function shortWindowLabel(label: string): string {
     "5-hour limit": "5h",
     "Five-hour limit": "5h",
     "Weekly limit": "周",
-    "Weekly scoped limit": "Fable",
+    "Weekly scoped limit": "专属",
     "Current limit": "当前",
     "Secondary limit": "次级",
   };
@@ -241,7 +241,8 @@ function WindowMeter({ window, now, mode }: { window: MeterWindow; now: number; 
 }
 
 function modelWeeklyName(label: string): string | null {
-  if (/^(weekly scoped limit|scoped)$/iu.test(label)) return "Fable";
+  if (isFableWeek(label)) return "Fable";
+  if (/^(weekly scoped limit|scoped)$/iu.test(label)) return "专属";
   const model = /\b(fable|opus|sonnet|haiku)\b/iu.exec(label)?.[1];
   return model && /\b(weekly|7d)\b/iu.test(label) ? model[0].toUpperCase() + model.slice(1).toLowerCase() : null;
 }
@@ -288,7 +289,7 @@ function QuotaWindows({ providerId, windows, now, mode }: {
   providerId: string; windows: readonly MeterWindow[]; now: number; mode: DisplayMode;
 }) {
   const ordered = orderQuotaWindows(windows).map(window => ({ ...window, label: displayWindowLabel(window), accountLabel: null, displayLabel: window.displayLabel ?? quotaWindowDisplayLabel(providerId, displayWindowLabel(window)) }));
-  const claude = ["claude", "claude-code", "cliproxy-claude", "account-pool:claude-code"].includes(providerId);
+  const claude = isClaudeProvider(providerId);
   const modelWindows = claude ? ordered.filter(window => modelWeeklyName(window.label) !== null) : [];
   const groups = new Map<string, { weekly: MeterWindow[]; sessions: MeterWindow[] }>();
   const getGroup = (family: string) => {
@@ -331,6 +332,26 @@ function poolWindowDetail(window: PoolWindow, totalAccounts: number, failedAccou
     window.exhausted > 0 ? `${window.accounts < totalAccounts ? "已获取账号中" : "全池 "}${window.exhausted} 账号已耗尽` : ""].filter(Boolean).join(" · ");
 }
 
+function FableMeter({ estimate, now }: { estimate: FableWeekly; now: number }) {
+  const { remainingPercent, reportingAccounts, totalAccounts, accountsWithRemaining } = estimate;
+  const partial = reportingAccounts < totalAccounts;
+  const percent = formatQuotaPercent(remainingPercent, 1);
+  const detail = `每个账号取 Fable 专属剩余百分比与总周剩余百分比的两倍中较小的一项，再按容量加权。覆盖 ${reportingAccounts}/${totalAccounts}，其中 ${accountsWithRemaining} 个账号有余量。未计入 5h 限制或额外付费额度。`;
+  if (Date.parse(estimate.validUntil) <= now) return <p className="limits-reset">Fable 周余量待刷新</p>;
+  return <div className="limits-meter limits-fable" data-tone={partial ? "unknown" : quotaTone(100 - remainingPercent)} title={detail}>
+    <div className="limits-meter-heading">
+      <span className="limits-meter-title">Fable 周剩余
+        {partial && <span className="limits-pool-count">覆盖 {reportingAccounts}/{totalAccounts}</span>}
+      </span>
+      <span className="limits-meter-number">≈{percent}%{partial && "*"}</span>
+    </div>
+    <div className="limits-meter-track" role="progressbar" aria-label="Fable 周剩余" aria-valuemin={0} aria-valuemax={100}
+      aria-valuenow={remainingPercent} aria-valuetext={`约 ${percent}%，覆盖 ${reportingAccounts}/${totalAccounts}`} aria-description={detail}>
+      <div className="limits-meter-fill" style={{ width: `${remainingPercent}%` }} />
+    </div>
+  </div>;
+}
+
 function PoolUsage({ provider, now, mode, showFailures, unassigned = 0, queryFailures = 0 }: { provider: PanelProvider; now: number; mode: DisplayMode; showFailures: boolean; unassigned?: number; queryFailures?: number }) {
   const groups = useMemo(() => groupAccountPools(provider.id, providerAccounts(provider)), [provider]);
   return <div className="limits-pools">
@@ -339,12 +360,13 @@ function PoolUsage({ provider, now, mode, showFailures, unassigned = 0, queryFai
       aria-label={group.label ? `${group.label} 的池额度` : undefined}>
       <h3 className="limits-pool-label" title={group.note}><PanelIcon name="pool" />{group.label ?? "资源池"}<span className="limits-pool-count">{group.accounts.length} 个账号汇总</span>{group.estimated && <span>含估算</span>}</h3>
       <UnknownAccounts accounts={group.accounts} now={now} showFailures={showFailures} />
-      <PoolGroupUsage providerId={provider.id} accounts={group.accounts} providerUsage={provider.usage} updatedAt={provider.updatedAt} now={now} mode={mode} queryFailures={queryFailures} unassigned={unassigned} />
+      <PoolGroupUsage fableWeekly={provider.fableWeekly} providerId={provider.id} accounts={group.accounts} providerUsage={provider.usage} updatedAt={provider.updatedAt} now={now} mode={mode} queryFailures={queryFailures} unassigned={unassigned} />
     </section>)}
   </div>;
 }
 
-function PoolGroupUsage({ providerId, accounts, providerUsage, updatedAt, now, mode, unassigned = 0, queryFailures = 0, coverageAccounts = accounts }: {
+function PoolGroupUsage({ providerId, fableWeekly, accounts, providerUsage, updatedAt, now, mode, unassigned = 0, queryFailures = 0, coverageAccounts = accounts }: {
+  fableWeekly?: FableWeekly;
   coverageAccounts?: readonly PanelProvider["accounts"][number][];
   unassigned?: number;
   queryFailures?: number;
@@ -380,7 +402,11 @@ function PoolGroupUsage({ providerId, accounts, providerUsage, updatedAt, now, m
     return <p className="limits-message limits-message--error">{message}</p>;
   }
   if (!computed.windows || computed.windows.length === 0) return <p className="limits-message">未报告额度窗口。</p>;
-  return <QuotaWindows providerId={providerId} windows={computed.windows} now={now} mode={mode} />;
+  const windows = fableWeekly ? computed.windows.filter(window => !isFableWeek(window.label)) : computed.windows;
+  return <>
+    <QuotaWindows providerId={providerId} windows={windows} now={now} mode={mode} />
+    {fableWeekly && <FableMeter estimate={fableWeekly} now={now} />}
+  </>;
 }
 
 function Usage({ providerId, usage, now, mode, updatedAt = null }: { providerId: string; usage: ProviderSnapshot["providers"][number]["usage"]; now: number; mode: DisplayMode; updatedAt?: string | null }) {

@@ -6,6 +6,7 @@ import { act, useLayoutEffect, useState } from "react";
 import { within } from "@testing-library/react";
 import { installTestPluginRuntime, loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { accountLimitsReadInputSchema, type AccountLimitsPanelSnapshot } from "./contract.js";
+import { createQuotaReader } from "./sources.js";
 import { normalizeAntigravityUsage } from "./usage.js";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" });
@@ -38,16 +39,18 @@ test("Claude full and compact views share one estimated weekly pool and keep acc
   const plans = ["Pro", "Max 5x", "Ultra", "Ultra", "Ultra", "Ultra", "Team 5x · team_tier_1", "Team 5x · team_tier_2"];
   const usage = [100, 40, 20, 80, 100, 100, 50, 30];
   const snapshot: AccountLimitsPanelSnapshot = { machines: [{ id: "fictional-proxy", source: "cliproxy", displayName: "Proxy", status: "connected", error: null,
-    providers: [{ id: "cliproxy-claude", displayName: "Claude", updatedAt: null, usage: { status: "ok", planLabel: null, windows: [] },
+    providers: [{ id: "cliproxy-claude", displayName: "Claude", updatedAt: new Date().toISOString(), usage: { status: "ok", planLabel: null, windows: [] },
       accounts: plans.map((planLabel, i) => ({ key: `account-${i}`, label: `Fictional account ${i}`, weight: 1,
         usage: { status: "ok", planLabel, windows: [
           { label: "5-hour limit", usedPercent: 100, resetsAt: null },
           { label: "Weekly limit", usedPercent: usage[i]!, resetsAt: null },
-          { label: "Weekly scoped limit", usedPercent: 90, resetsAt: null },
+          { label: "Weekly Fable limit", usedPercent: 90, resetsAt: null },
         ] } })),
     }],
   }] };
-  const full = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc: { readAccountLimits: () => snapshot } });
+  const read = createQuotaReader([{ id: "cliproxy", displayName: "Proxy", read: async () => snapshot }]);
+  const rpc = { readAccountLimits: () => read({}) };
+  const full = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc });
   t.after(() => { full.lifecycle.unmount(); resetLegacyPreferences(); });
   await full.findByText("Claude");
   await act(async () => { setAccountDetails(full, false); });
@@ -56,11 +59,17 @@ test("Claude full and compact views share one estimated weekly pool and keep acc
   assert.ok(full.getByTitle(/Team 按账号报告倍率 ×5 估算/u));
   const footer = app.experimentalSidebarFooterItems[0]!;
   if (footer.kind !== "disclosure") throw new Error("Missing compact panel");
-  const compact = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
+  const compact = renderSlot(footer, { dismiss() {} }, { rpc });
   t.after(() => compact.lifecycle.unmount());
   const card = await compact.findByRole("button", { name: "Claude" });
   assert.equal(compact.container.querySelectorAll(".limits-compact-service").length, 1);
   assert.equal(card.querySelector(".limits-compact-service-value")?.textContent, "33.9%");
+  for (const view of [full, compact]) {
+    const fable = within(view.container).getByRole("progressbar", { name: "Fable 周剩余" });
+    assert.equal(fable.getAttribute("aria-valuetext"), "约 6.4%，覆盖 7/7");
+  }
+  await act(async () => { within(compact.container).getByRole("button", { name: "小窗：已用" }).click(); });
+  assert.equal(within(compact.container).getByRole("progressbar", { name: "Fable 周剩余" }).getAttribute("aria-valuetext"), "约 6.4%，覆盖 7/7");
   assert.ok(within(compact.container).getByRole("heading", { name: /含估算/u }).title.match(/Team 按账号报告倍率 ×5 估算/u));
   await act(async () => { setAccountDetails(compact, true); });
   assert.equal(compact.container.querySelectorAll(".limits-compact-account").length, 8);
@@ -267,7 +276,7 @@ test("Claude 将模型周上限置于总周额度之下，两种来源及账号�
     const windows = [
       { label: "5-hour limit", usedPercent: 0, resetsAt: null },
       { label: "Weekly limit", usedPercent: 100, resetsAt: "2026-10-20T00:00:00Z" },
-      { label: source === "cliproxy" ? "Weekly scoped limit" : "Weekly · fable", usedPercent: 27, resetsAt: "2026-10-21T00:00:00Z" },
+      { label: source === "cliproxy" ? "Weekly Fable limit" : "Weekly · fable", usedPercent: 27, resetsAt: "2026-10-21T00:00:00Z" },
     ];
     const snapshot: AccountLimitsPanelSnapshot = { machines: [{ id: source, source, displayName: source,
       status: "connected", error: null, providers: [{

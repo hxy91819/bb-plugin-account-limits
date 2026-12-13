@@ -1,3 +1,4 @@
+import { estimateFableWeek, isClaudeProvider } from "./pool.js";
 import { groupNativeCodexProfiles } from "./codex-profile-pool.js";
 import { createInFlightCoalescer } from "./concurrency.js";
 import { accountLimitsPanelSnapshotSchema, type AccountLimitsPanelSnapshot, type AccountLimitsReadInput, type QuotaSourceId } from "./contract.js";
@@ -26,6 +27,15 @@ export function createQuotaReader(sources: readonly QuotaSource[]) {
         }
       }));
       const snapshot = accountLimitsPanelSnapshotSchema.parse({ machines: results.flat() });
+      const now = Date.now();
+      for (const machine of snapshot.machines) {
+        if (machine.status !== "connected" || machine.error) continue;
+        for (const provider of machine.providers) {
+          if (!isClaudeProvider(provider.id)) continue;
+          const estimate = estimateFableWeek(provider.accounts, provider.updatedAt, now);
+          if (estimate) provider.fableWeekly = estimate;
+        }
+      }
       return poolCodexProfiles ? groupNativeCodexProfiles(snapshot) : snapshot;
     };
     if (input.force === true) return execute();

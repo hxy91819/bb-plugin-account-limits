@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { QuotaAccount } from "./contract.js";
-import { aggregateCliproxyPool, groupAccountPools, groupProviderAccountTypes } from "./pool.js";
+import { aggregateCliproxyPool, estimateFableWeek, groupAccountPools, groupProviderAccountTypes } from "./pool.js";
 import { buildPoolRecovery } from "./pool-recovery.js";
 import { buildWeeklyPace } from "./weekly-pace.js";
 
@@ -64,4 +64,41 @@ test("configured capacity factors apply consistently without changing the 1/5/10
   const ultra = account("b", "Ultra", 0);
   const pool = aggregateCliproxyPool(groupAccountPools("cliproxy-claude", [pro, ultra])[0]!.accounts);
   assert.ok(pool.status === "ok"); assert.equal(pool.windows[0]!.usedPercent, 200 / 12);
+});
+
+test("Fable applies the tighter limit per account before weighting and never transfers capacity between accounts", () => {
+  const make = (name: string, plan: string, weekly: number, fable: number, weight = 1): QuotaAccount => ({
+    ...account(name, plan, weekly), weight, usage: { status: "ok", planLabel: plan, windows: [
+      { label: "Weekly limit", usedPercent: weekly, resetsAt: null },
+      { label: "Weekly Opus limit", usedPercent: 0, resetsAt: null },
+      { label: "Weekly Fable limit", usedPercent: fable, resetsAt: null },
+      { label: "5-hour limit", usedPercent: 100, resetsAt: null },
+    ] },
+  });
+  const exhausted = [make("a", "Ultra", 100, 10), make("b", "Max 5x", 10, 100)];
+  assert.equal(estimateFableWeek(exhausted, null, now)?.remainingPercent, 0);
+  const result = estimateFableWeek([
+    ...exhausted, make("c", "Ultra", 90, 10), make("d", "Team 5x · team_tier_1", 10, 70, 2),
+    make("e", "Pro", 0, 0), make("f", "Team Standard", 0, 0),
+  ], null, now)!;
+  assert.equal(result.totalAccounts, 4);
+  assert.equal(result.reportingAccounts, 4);
+  assert.equal(result.accountsWithRemaining, 2);
+  assert.equal(result.remainingPercent, (10 * 20 + 10 * 30) / 35);
+});
+
+test("Fable omits stale, overdue, unnamed and missing windows and marks incomplete coverage", () => {
+  const fresh = account("a", "Ultra", 10);
+  assert.ok(fresh.usage.status === "ok");
+  assert.equal(estimateFableWeek([fresh], null, now), undefined);
+  fresh.usage.windows.push({ label: "Weekly · fable", usedPercent: 40, resetsAt: new Date(now + 60_000).toISOString() });
+  const entries = [fresh, { ...fresh, key: "b", updatedAt: null }, account("c", "Ultra", 10, false),
+    { ...fresh, key: "d", usage: { status: "error" as const, message: "offline" } }];
+  const result = estimateFableWeek(entries, fresh.updatedAt!, now)!;
+  assert.equal(result.remainingPercent, 60);
+  assert.equal(result.reportingAccounts, 1);
+  assert.equal(result.totalAccounts, 4);
+  assert.equal(Date.parse(result.validUntil), now + 60_000);
+  assert.equal(estimateFableWeek(entries, null, now + 60_000), undefined);
+  assert.equal(estimateFableWeek([{ ...fresh, updatedAt: new Date(now - 3_700_000).toISOString() }], null, now), undefined);
 });
