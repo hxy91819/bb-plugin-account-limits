@@ -1,29 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { definePluginApp, experimental_Icon as BbIcon, experimental_usePluginId, useBbNavigate, useSdk, useSettings } from "@get-bb/plugin-sdk/app";
-import type { AccountLimitsPanelSnapshot, FableWeekly, PoolRecoveryStep, QuotaAccount, ProviderSnapshot, QuotaSourceId } from "./contract.js";
+import type { AccountLimitsPanelSnapshot, FableWeekly, QuotaAccount, ProviderSnapshot, QuotaSourceId } from "./contract.js";
 import { aggregateCliproxyPool, groupAccountPools, isClaudeProvider, isFableWeek, normalizeCliproxyWindow, orderQuotaWindows, verifiedAccountPlan, type PoolWindow } from "./pool.js";
 import { AntigravityIcon, GrokIcon, ProviderBrandIcon, providerBrand } from "./provider-icons.js";
-import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, quotaProviderRefreshInput, compactServiceSummaries, compactServiceTypes, isCodexQuotaProvider, orderAccountsByReset, quotaTone, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
+import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, quotaProviderRefreshInput, compactServiceSummaries, compactServiceTypes, isCodexQuotaProvider, orderAccountsByReset, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
 import { useQuotaData, useQuotaPreference, useQuotaChoicePreference } from "./quota-ui.js";
 import { panelStyles } from "./panel-styles.js";
 import { buildPoolRecovery, type PoolRecovery } from "./pool-recovery.js";
 import { buildWeeklyPace, isWeeklyBudget, type WeeklyPace } from "./weekly-pace.js";
 import { buildNextWeeklyReset, type NextWeeklyReset, type ResetAccount } from "./pool-reset.js";
-
-function compactReset(value: string | null, now: number): string {
-  const resetAt = value ? Date.parse(value) : NaN;
-  if (!Number.isFinite(resetAt)) return "重置时间未知";
-  const remainingMs = resetAt - now;
-  if (remainingMs <= 0) return "已到重置时间，待刷新";
-  const minutes = Math.ceil(remainingMs / 60_000);
-  if (remainingMs < 60_000) return "不到 1 分钟重置";
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-  const duration = days > 0 ? `${days} 天 ${hours % 24} 小时`
-    : hours > 0 ? `${hours} 小时 ${minutes % 60} 分钟` : `${minutes} 分钟`;
-  return `还剩 ${duration}重置`;
-}
+import { compactReset, quotaMeter, quotaValue, type DisplayMode } from "./quota-meter.js";
 
 function updatedLabel(value: string | null): string {
   if (value === null) return "测量时间未知";
@@ -39,7 +26,6 @@ function updatedLabel(value: string | null): string {
 type OkUsage = Extract<ProviderSnapshot["providers"][number]["usage"], { status: "ok" }>;
 type QuotaWindow = OkUsage["windows"][number];
 type PanelProvider = AccountLimitsPanelSnapshot["machines"][number]["providers"][number];
-type DisplayMode = "remaining" | "used";
 type PanelView = "accounts" | "pool";
 
 function displayWindowLabel(window: QuotaWindow): string {
@@ -77,10 +63,6 @@ function groupWindowsByAccount(windows: readonly QuotaWindow[]) {
   return [...groups.entries()];
 }
 
-function remainingPercent(usedPercent: number): number {
-  return Math.max(0, Math.min(100, 100 - usedPercent));
-}
-
 type MeterWindow = QuotaWindow & { detail?: string; displayLabel?: string; recovery?: PoolRecovery | null; pace?: WeeklyPace | null; pooled?: boolean; multiAccount?: boolean; nextReset?: NextWeeklyReset; partial?: boolean; coverage?: number | null };
 
 function accountWindows(account: QuotaAccount, now: number, updatedAt: string | null): MeterWindow[] {
@@ -115,29 +97,10 @@ function recoveryNumber(value: number): string {
   return formatQuotaPercent(value, 1);
 }
 
-function recoveryStrength(index: number, count: number): number {
-  return 100 - 60 * index / Math.max(1, count - 1);
-}
+type Meter = ReturnType<typeof quotaMeter>;
 
-function recoveryDetail(step: PoolRecoveryStep) {
-  return step.contributions.map(item => `${item.label} +${recoveryNumber(item.gainPercent)} 个百分点`).join("、");
-}
-
-function forecastSteps(recovery: PoolRecovery, now: number) {
-  const upcoming = recovery.steps.filter(step => Date.parse(step.resetsAt) <= now + 86_400_000);
-  const grouped = upcoming.length > 1 && !recovery.overduePercent && !recovery.unknownPercent;
-  return grouped ? upcoming : recovery.steps.slice(0, 1);
-}
-
-function RecoveryBrace({ recovery, mode, now, label = "预计恢复周额度" }: { recovery: PoolRecovery; mode: DisplayMode; now: number; label?: string }) {
-  const first = recovery.steps[0];
-  if (!first) return null;
-  const upcoming = forecastSteps(recovery, now);
-  const grouped = upcoming.length > 1;
-  const gain = upcoming.reduce((sum, step) => sum + step.gainPercent, 0);
-  const start = mode === "used" ? Math.max(0, recovery.usedPercent - gain) : recovery.remainingPercent + recovery.overduePercent;
-  const time = grouped ? "24h 内" : compactReset(first.resetsAt, now).replace(/^还剩 /u, "").replace(/ 0 分钟重置$/u, "重置").replace(/重置$/u, "后").replaceAll(" ", "");
-  const detail = recovery.steps.map(step => `${new Date(step.resetsAt).toLocaleString()} · ${recoveryDetail(step)}`).join("\n");
+function RecoveryBrace({ forecast, label }: { forecast: NonNullable<Meter["forecast"]>; label: string }) {
+  const { start, gain, time, detail } = forecast;
   return <div className="limits-forecast" role="group" aria-label={label} aria-description={detail} title={detail}>
     <svg aria-hidden="true" viewBox="0 0 100 10" preserveAspectRatio="none" style={{ marginLeft: `${start}%`, width: `${gain}%` }}>
       <path d="M0 0 Q0 4 7 4 H43 Q50 4 50 10 Q50 4 57 4 H93 Q100 4 100 0" fill="none" stroke="currentColor" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
@@ -146,27 +109,30 @@ function RecoveryBrace({ recovery, mode, now, label = "预计恢复周额度" }:
   </div>;
 }
 
-function RecoverySegments({ recovery, mode, now, showForecast }: { recovery: PoolRecovery; mode: DisplayMode; now: number; showForecast: boolean }) {
-  const forecastCount = showForecast && mode === "remaining" ? forecastSteps(recovery, now).length : 0;
-  const future = recovery.steps.map((step, index) => ({
-    key: step.resetsAt, percent: step.gainPercent, kind: index < forecastCount ? "forecast" : "future",
-    strength: recoveryStrength(index, recovery.steps.length),
-    title: `${compactReset(step.resetsAt, now)} · 预计恢复 ${recoveryNumber(step.gainPercent)} 个百分点${step.remainingPercent === null ? "" : ` · 预计剩余 ${recoveryNumber(step.remainingPercent)}%`} · ${recoveryDetail(step)}`,
-  }));
-  const overdue = { key: "overdue", percent: recovery.overduePercent, kind: "unresolved", strength: 40, title: `已到重置时间，待刷新 · ${recoveryNumber(recovery.overduePercent)} 个百分点` };
-  const unknown = { key: "unknown", percent: recovery.unknownPercent, kind: "unresolved", strength: 40, title: `重置或测量时间待确认 · ${recoveryNumber(recovery.unknownPercent)} 个百分点，未计入定时预测` };
-  if (mode === "remaining") {
-    return <>
-      {recovery.remainingPercent > 0 && <span className="limits-meter-fill" aria-hidden="true"
-        title={`当前剩余 ${recoveryNumber(recovery.remainingPercent)}%`} style={{ width: `${recovery.remainingPercent}%` }} />}
-      {[overdue, ...future, unknown].filter(segment => segment.percent > 0).map(segment =>
-        <span key={segment.key} className={segment.kind === "forecast" ? "limits-recovery-preview" : undefined} aria-hidden="true" title={segment.title} style={{ width: `${segment.percent}%` }} />)}
-    </>;
-  }
-  const segments = [unknown, overdue, ...future.reverse()];
-  return <>{segments.filter(segment => segment.percent > 0).map(segment => <span key={segment.key}
-    className={`limits-recovery-segment limits-recovery-segment--${segment.kind}`} aria-hidden="true" title={segment.title}
-    style={{ width: `${segment.percent}%`, "--recovery-strength": `${segment.strength}%` } as CSSProperties} />)}</>;
+const segmentClasses = {
+  current: "limits-meter-fill",
+  future: "limits-recovery-segment limits-recovery-segment--future",
+  unresolved: "limits-recovery-segment limits-recovery-segment--unresolved",
+  preview: "limits-recovery-preview",
+  empty: undefined,
+};
+
+function QuotaTrack({ meter, label, forecastLabel = "预计恢复周额度", valueText, description, title }: {
+  meter: Meter; label: string; forecastLabel?: string; valueText?: string; description?: string; title?: string;
+}) {
+  const { percent, coverage, segments, forecast } = meter;
+  const fill = <div className="limits-meter-fill" style={{ width: `${percent}%` }} />;
+  return <>
+    <div className={`limits-meter-track${segments ? " limits-meter-track--recovery" : ""}`} role="progressbar"
+      aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
+      aria-valuetext={valueText} aria-description={description} title={title}>
+      {coverage !== null
+        ? <><div className="limits-meter-known" style={{ width: `${coverage}%` }}>{fill}</div><span className="limits-meter-unknown" style={{ width: `${100 - coverage}%` }} title="额度未知" /></>
+        : segments ? segments.map(segment => <span key={segment.key} className={segmentClasses[segment.kind]} aria-hidden="true" title={segment.title}
+          style={{ width: `${segment.percent}%`, "--recovery-strength": segment.strength === undefined ? undefined : `${segment.strength}%` } as CSSProperties} />) : fill}
+    </div>
+    {forecast && <RecoveryBrace forecast={forecast} label={forecastLabel} />}
+  </>;
 }
 
 function PanelIcon({ name, spinning = false }: { name: "refresh" | "accounts" | "pool" | "layers" | "settings" | "open" | "collapse"; spinning?: boolean }) {
@@ -256,30 +222,25 @@ function MeterLabel({ label, displayLabel }: { label: string; displayLabel?: str
 
 function WindowMeter({ window, now, mode }: { window: MeterWindow; now: number; mode: DisplayMode }) {
   const label = displayWindowLabel(window);
-  const remaining = remainingPercent(window.usedPercent);
-  const percent = mode === "used" ? 100 - remaining : remaining;
+  const meter = quotaMeter(window, { mode, precision: window.pooled ? 1 : 0, now, showForecast: Boolean(window.multiAccount && window.nextReset) });
+  const { remaining, formatted, modeLabel, forecast } = meter;
   const reset = compactReset(window.resetsAt, now);
   const depleted = remaining <= 10;
   const advice = window.pace ? window.pooled ? weeklyPaceAdvice(window.pace) : { ...window.pace, prioritize: false } : null;
-  const schedule = window.multiAccount && window.nextReset && window.recovery?.steps.length ? window.recovery : null;
   const next = window.nextReset;
-  const showNext = next && (!schedule || next.resetsAt !== schedule.steps[0]?.resetsAt
+  const showNext = next && (!forecast || next.resetsAt !== forecast.resetsAt
     || next.accounts.length > 1 || next.accounts.some(account => account.prioritize || account.state === "blocked"));
-  return <li className="limits-meter" data-pace={window.pace?.level} data-tone={window.partial ? "unknown" : quotaTone(window.usedPercent, window.pace)} data-depleted={!window.partial && depleted || undefined} data-warning={!window.partial && remaining <= 20 && !depleted || undefined}>
+  return <li className="limits-meter" data-pace={window.pace?.level} data-tone={meter.tone} data-depleted={!window.partial && depleted || undefined} data-warning={!window.partial && remaining <= 20 && !depleted || undefined}>
     <div className="limits-meter-heading">
       <div className="limits-meter-title">
         <MeterLabel label={label} displayLabel={window.displayLabel} />
         {advice && <span className="limits-pace" data-level={advice.level} role="note"
           aria-label={`周额度建议：${advice.label}。${window.pooled && !advice.prioritize ? "整池节奏。" : ""}${advice.reason}`} title={advice.reason}>{advice.label}</span>}
       </div>
-      <span className="limits-meter-number">{`${formatQuotaPercent(percent, window.pooled ? 1 : 0)}%`}</span>
+      <span className="limits-meter-number">{formatted}%</span>
     </div>
-    <div className={`limits-meter-track${window.recovery && window.recovery.usedPercent > 0 ? " limits-meter-track--recovery" : ""}`} role="progressbar" aria-label={`${window.partial ? "已获取账号的 " : ""}${label} ${mode === "used" ? "已用" : "剩余"}额度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={window.partial ? `仅已获取账号${mode === "used" ? "已用" : "剩余"} ${formatQuotaPercent(percent, 1)}%；其余额度未知` : undefined} title={`${label} · ${reset}`}>
-      {window.partial && window.coverage != null
-        ? <><div className="limits-meter-known" style={{ width: `${window.coverage}%` }}><div className="limits-meter-fill" style={{ width: `${percent}%` }} /></div><span className="limits-meter-unknown" style={{ width: `${100 - window.coverage}%` }} title="额度未知" /></>
-        : window.recovery && window.recovery.usedPercent > 0 ? <RecoverySegments showForecast={Boolean(schedule)} recovery={window.recovery} mode={mode} now={now} /> : <div className="limits-meter-fill" style={{ width: `${percent}%` }} />}
-    </div>
-    {schedule && <RecoveryBrace recovery={schedule} mode={mode} now={now} />}
+    <QuotaTrack meter={meter} label={`${window.partial ? "已获取账号的 " : ""}${label} ${modeLabel}额度`}
+      valueText={window.partial ? `仅已获取账号${modeLabel} ${formatted}%；其余额度未知` : undefined} title={`${label} · ${reset}`} />
     {window.nextReset
       ? <>{showNext && <NextReset summary={window.nextReset} now={now} single={!window.multiAccount} />}{window.detail && <p className="limits-reset limits-pool-coverage">{window.detail}</p>}</>
       : <p className="limits-reset">{window.detail ? `${reset} · ${window.detail}` : reset}</p>}
@@ -301,8 +262,7 @@ function MeterList({ windows, now, mode }: { windows: readonly MeterWindow[]; no
 }
 
 function SecondaryQuota({ window, now, mode, kind }: { window: MeterWindow; now: number; mode: DisplayMode; kind: "session" | "cap" }) {
-  const remaining = remainingPercent(window.usedPercent);
-  const percent = mode === "used" ? 100 - remaining : remaining;
+  const { percent, formatted, remaining, modeLabel } = quotaValue(window, mode, window.pooled ? 1 : 0);
   const label = displayWindowLabel(window);
   const model = modelWeeklyName(window.label);
   return <li className={`limits-secondary limits-${kind}`} data-exhausted={kind === "session" && remaining === 0 || undefined} title={window.detail}>
@@ -311,9 +271,9 @@ function SecondaryQuota({ window, now, mode, kind }: { window: MeterWindow; now:
       <span className={`limits-secondary-heading limits-${kind}-heading`}>
         <span className={`limits-${kind}-label`}>{kind === "session" ? "5h" : `${model} 周上限`}</span>
         <span className={`limits-${kind}-value`} data-depleted={kind === "cap" && remaining <= 10 || undefined} role="progressbar"
-          aria-label={`${label} ${mode === "used" ? "已用" : "剩余"}额度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
-          aria-valuetext={kind === "cap" ? `${mode === "used" ? "已用" : "剩余"} ${formatQuotaPercent(percent, window.pooled ? 1 : 0)}%，以 ${model} 自身周上限计算` : undefined}>
-          <span className={`limits-${kind}-mode`}>{mode === "used" ? "已用" : "剩余"}</span> {formatQuotaPercent(percent, window.pooled ? 1 : 0)}%
+          aria-label={`${label} ${modeLabel}额度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
+          aria-valuetext={kind === "cap" ? `${modeLabel} ${formatted}%，以 ${model} 自身周上限计算` : undefined}>
+          <span className={`limits-${kind}-mode`}>{modeLabel}</span> {formatted}%
         </span>
         {kind === "session" && remaining === 0 && <span className="limits-session-blocked">暂受限</span>}
       </span>
@@ -382,13 +342,13 @@ function FableMeter({ estimate, now, mode }: { estimate: FableWeekly; now: numbe
   const { remainingPercent, reportingAccounts, totalAccounts, accountsWithRemaining } = estimate;
   const partial = reportingAccounts < totalAccounts;
   const usedPercent = 100 - remainingPercent;
-  const percent = mode === "used" ? usedPercent : remainingPercent;
-  const formatted = formatQuotaPercent(percent, 1);
-  const label = mode === "used" ? "Fable 周已用" : "Fable 周剩余";
-  const recovery = estimate.recovery && { ...estimate.recovery, usedPercent, remainingPercent, overduePercent: 0 };
+  const recovery = estimate.recovery && { ...estimate.recovery, overduePercent: 0 };
+  const meter = quotaMeter({ usedPercent, partial, recovery }, { mode, precision: 1, now, showForecast: true });
+  const { formatted } = meter;
+  const label = `Fable 周${meter.modeLabel}`;
   const detail = `已用包含其他模型消耗总周额度后无法再用于 Fable 的部分。覆盖 ${reportingAccounts}/${totalAccounts}，其中 ${accountsWithRemaining} 个账号有余量。未计入 5h 限制或额外付费额度。`;
   if (Date.parse(estimate.validUntil) <= now) return <p className="limits-reset">Fable 周额度待刷新</p>;
-  return <div className="limits-meter limits-fable" data-tone={partial ? "unknown" : quotaTone(usedPercent)} title={detail}>
+  return <div className="limits-meter limits-fable" data-tone={meter.tone} title={detail}>
     <div className="limits-meter-heading">
       <span className="limits-meter-title">
         <span className="limits-meter-label">{label}</span>
@@ -396,11 +356,8 @@ function FableMeter({ estimate, now, mode }: { estimate: FableWeekly; now: numbe
       </span>
       <span className="limits-meter-number">≈{formatted}%{partial && "*"}</span>
     </div>
-    <div className={`limits-meter-track${recovery ? " limits-meter-track--recovery" : ""}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100}
-      aria-valuenow={percent} aria-valuetext={`约 ${formatted}%，覆盖 ${reportingAccounts}/${totalAccounts}`} aria-description={detail}>
-      {recovery ? <RecoverySegments showForecast recovery={recovery} mode={mode} now={now} /> : <div className="limits-meter-fill" style={{ width: `${percent}%` }} />}
-    </div>
-    {recovery && <RecoveryBrace recovery={recovery} mode={mode} now={now} label="预计恢复 Fable 周额度" />}
+    <QuotaTrack meter={meter} label={label} forecastLabel="预计恢复 Fable 周额度"
+      valueText={`约 ${formatted}%，覆盖 ${reportingAccounts}/${totalAccounts}`} description={detail} />
   </div>;
 }
 
@@ -757,17 +714,16 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
     </div>
     {entries.length > 0 && <div className="limits-compact-services" aria-label="额度服务">
       {entries.map(entry => {
-        const metrics = entry.rawMetrics.map(metric => ({ ...metric,
-          icon: quotaIconName(metric.label),
-          percent: metric.usedPercent === null ? null : formatQuotaPercent(mode === "used" ? metric.usedPercent : 100 - metric.usedPercent, 1),
-          tone: metric.partial ? "unknown" : quotaTone(metric.usedPercent, metric.pace),
-        }));
+        const metrics = entry.rawMetrics.map(metric => {
+          const value = metric.usedPercent === null ? null : quotaValue({ usedPercent: metric.usedPercent, partial: metric.partial, pace: metric.pace }, mode, 1);
+          return { ...metric, icon: quotaIconName(metric.label), percent: value?.formatted ?? null, tone: value?.tone ?? "unknown", modeLabel: value?.modeLabel };
+        });
         const metricValue = (metric: typeof metrics[number]) => {
           const value = metric.percent === null ? (metric.partial ? "未获取" : "—") : `${metric.percent}%`;
           if (!metric.partial) return value;
           return `${value}${metric.percent === null ? "" : "*"} · ${metric.reportingAccounts}/${metric.totalAccounts}`;
         };
-        const summary = metrics.map(metric => `${metric.icon && metric.label.endsWith("周") ? metric.icon : metrics.length === 1 ? metric.fullLabel : metric.label}${metric.percent === null ? " —" : `${mode === "used" ? "已用" : "剩余"} ${metric.percent}%${metric.partial ? "*" : ""}`}`).join("，");
+        const summary = metrics.map(metric => `${metric.icon && metric.label.endsWith("周") ? metric.icon : metrics.length === 1 ? metric.fullLabel : metric.label}${metric.percent === null ? " —" : `${metric.modeLabel} ${metric.percent}%${metric.partial ? "*" : ""}`}`).join("，");
         const detail = metrics.map(metric => {
           const advice = metric.pace ? weeklyPaceAdvice(metric.pace) : null;
           return `${metric.fullLabel}${advice ? ` · ${advice.label}${advice.prioritize ? `（${advice.reason}）` : ""}` : ""} · ${metric.detail}`;

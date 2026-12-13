@@ -1,3 +1,5 @@
+import { withBrowser } from "./browser-fixture.js";
+import { panelStyles } from "./panel-styles.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -2028,4 +2030,75 @@ test("小窗跨来源优先排列 Claude、AGY、Codex，其余服务保留原�
   assert.equal(claude.getAttribute("aria-pressed"), "true");
   assert.deepEqual(within(slot.getByLabelText("额度服务")).getAllByRole("button").map(button => button.getAttribute("aria-label")),
     ["Claude", "AGY", "Codex", "Cursor", "Grok"]);
+});
+
+test("pool tracks distinguish current quota, forecast and empty space across themes and modes", { skip: !process.env.CHROME_BIN, timeout: 30_000 }, async t => {
+  installTestPluginRuntime();
+  dom.window.localStorage.clear();
+  const app = await loadPluginApp(() => import("./app.js"));
+  const footer = app.experimentalSidebarFooterItems[0]!;
+  if (footer.kind !== "disclosure") throw new Error("Missing disclosure");
+  const now = Date.now();
+  const snapshot: AccountLimitsPanelSnapshot = { machines: [{ id: "demo", displayName: "Demo", source: "cliproxy", status: "connected", error: null,
+    providers: [{ id: "cliproxy-codex", displayName: "Codex", updatedAt: new Date(now).toISOString(),
+      usage: { status: "ok", planLabel: null, windows: [] },
+      accounts: [30, 28].map((usedPercent, index) => ({
+        key: String(index), label: `Demo ${index}`, weight: 1,
+        usage: { status: "ok", planLabel: "Pro", windows: [
+          { label: "Weekly limit", usedPercent, resetsAt: new Date(now + (5 + index) * 86_400_000).toISOString() },
+        ] },
+      })),
+    }] }] };
+  const rpc = { readAccountLimits: () => snapshot };
+  const full = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc });
+  const compact = renderSlot(footer, { dismiss() {} }, { rpc });
+  t.after(() => { compact.lifecycle.unmount(); full.lifecycle.unmount(); resetLegacyPreferences(); });
+  const rows: string[] = [];
+  for (const mode of ["剩余", "已用"]) {
+    await act(async () => { within(compact.container).getByRole("button", { name: `小窗：${mode}` }).click(); });
+    for (const view of [full, compact]) {
+      const scope = within(view.container);
+      const bar = await scope.findByRole("progressbar", { name: `7d ${mode}额度` });
+      const brace = scope.getByRole("group", { name: "预计恢复周额度" });
+      assert.equal(bar.getAttribute("aria-valuenow"), mode === "剩余" ? "71" : "29");
+      for (const [surface, ink] of [["#eeece5", "#2e312c"], ["#242424", "#ebdbb2"], ["#f7f2de", "#496e67"]]) {
+        rows.push(`<section class="${bar.closest(".limits-panel")!.className}" data-mode="${mode}"
+          style="--foreground:${ink};--primary:${ink};--background:${surface};--sidebar:${surface};--muted:${surface};--card:${surface}">
+          ${bar.outerHTML}${brace.outerHTML}</section>`);
+      }
+    }
+  }
+  const html = `<style>${panelStyles} body {margin:0} section.limits-panel {width:420px;height:30px;padding:5px 10px;overflow:hidden;box-sizing:border-box}</style>${rows.join("")}`;
+  await withBrowser(html, async ({ evaluate, screenshot }) => {
+    const png = await screenshot();
+    const result = await evaluate(`(async () => {
+      const img = new Image();
+      img.src = "data:image/png;base64,${png}";
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      return [...document.querySelectorAll("section")].map(row => {
+        const bar = row.querySelector('[role="progressbar"]').getBoundingClientRect();
+        const brace = row.querySelector('svg').getBoundingClientRect();
+        const sample = x => ctx.getImageData(x, bar.top + bar.height / 2, 1, 1).data;
+        const distance = (a,b) => Math.max(...a.map((v,i) => Math.abs(v - b[i])));
+        const at = fraction => sample(bar.left + bar.width * fraction);
+        const remaining = row.dataset.mode === "剩余";
+        const empty = at(.95);
+        const solid = at(remaining ? .4 : .2);
+        const shades = Array.from({length: 24}, (_, i) => distance(sample(brace.left + 3 + i), empty));
+        return {
+          aligned: Math.abs(brace.width / bar.width - .15) < .001 &&
+            Math.abs((brace.left - bar.left) / bar.width - (remaining ? .71 : .14)) < .001,
+          visible: distance(empty, sample(bar.left - 4)) > 10 && distance(solid, empty) > 50,
+          distinct: remaining ? Math.max(...shades) - Math.min(...shades) > 15 :
+            distance(at(.07), solid) > 20 && distance(at(.07), empty) > 10,
+        };
+      });
+    })()`);
+    assert.deepEqual(result, rows.map(() => ({ aligned: true, visible: true, distinct: true })));
+  });
 });

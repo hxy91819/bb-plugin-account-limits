@@ -230,11 +230,16 @@ export function quotaWindowDisplayLabel(providerId: string, label: string): stri
 }
 
 /** Avoid displaying a positive near-boundary fraction as exactly empty or full. */
+export function quotaPercentLabels(used: number, precision: 0 | 1) {
+  if (used > 0 && used < 0.1) return { used: "<0.1", remaining: ">99.9" };
+  if (used > 99.9 && used < 100) return { used: ">99.9", remaining: "<0.1" };
+  const digits = precision === 1 || used < 1 || used > 99 ? 1 : 0;
+  const rounded = Number(used.toFixed(digits));
+  return { used: String(rounded), remaining: String(Number((100 - rounded).toFixed(digits))) };
+}
+
 export function formatQuotaPercent(value: number, precision: 0 | 1 = 0): string {
-  if (value > 0 && value < 0.1) return "<0.1";
-  if (value > 99.9 && value < 100) return ">99.9";
-  if (precision === 1 || value > 0 && value < 1 || value > 99 && value < 100) return String(Number(value.toFixed(1)));
-  return String(Math.round(value));
+  return quotaPercentLabels(value, precision).used;
 }
 
 /** Presentation pairing only: preserve the model suffix added by source adapters. */

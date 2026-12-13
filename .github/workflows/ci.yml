@@ -18,7 +18,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm audit --audit-level=low
-      - run: npm run check
+      - run: |
+          chrome="$(command -v google-chrome)"
+          CHROME_BIN="$chrome" npm run check
       - run: npm install --global bb-app@0.46.1
       - run: npm run build
       - run: npm run package

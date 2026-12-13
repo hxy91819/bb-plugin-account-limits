@@ -4,6 +4,8 @@ export const panelStyles = `
   --limits-line: color-mix(in srgb, var(--border) 75%, var(--card));
   --limits-soft: color-mix(in srgb, var(--muted) 35%, var(--card));
   --limits-hover: color-mix(in srgb, var(--primary) 3%, var(--card));
+  --limits-track: color-mix(in oklab, var(--foreground) 14%, transparent);
+  --limits-preview: color-mix(in oklab, var(--foreground) 34%, transparent);
   --limits-fill: color-mix(in srgb, var(--primary) 85%, var(--foreground));
   --limits-success-text: color-mix(in srgb, var(--success) 75%, var(--foreground));
   --limits-danger-text: color-mix(in srgb, var(--destructive) 85%, var(--foreground));
@@ -83,7 +85,7 @@ export const panelStyles = `
 .limits-panel .limits-pace[data-level=exhausted] { color: var(--limits-danger-text); border-color: color-mix(in srgb, var(--destructive) 20%, var(--card)); background: color-mix(in srgb, var(--destructive) 5%, var(--card)); }
 .limits-panel .limits-pace[data-level=unknown] { border-style: dashed; background: transparent; }
 .limits-panel .limits-meter-number { font-size: 15px; font-weight: 600; letter-spacing: -.04em; line-height: 1.1; font-variant-numeric: tabular-nums; flex-shrink: 0; }
-.limits-panel .limits-meter-track { height: 4px; overflow: hidden; border-radius: 9px; background: color-mix(in oklab, var(--foreground) 14%, transparent); }
+.limits-panel .limits-meter-track { height: 4px; overflow: hidden; border-radius: 9px; background: var(--limits-track); }
 .limits-panel .limits-meter-fill { height: 100%; border-radius: inherit; background: var(--limits-fill); transition: width .3s ease; }
 .limits-panel .limits-meter[data-tone=generous] { --limits-fill: var(--success); }
 .limits-panel .limits-meter[data-tone=generous] .limits-meter-number { color: var(--limits-success-text); }
@@ -92,7 +94,7 @@ export const panelStyles = `
 .limits-panel .limits-meter[data-tone=critical] { --limits-fill: var(--destructive); }
 .limits-panel .limits-meter[data-tone=critical] .limits-meter-number { color: var(--limits-danger-text); }
 .limits-panel .limits-meter-track--recovery { display: flex; }
-.limits-panel .limits-recovery-preview { background-image: repeating-linear-gradient(135deg, color-mix(in oklab, var(--foreground) 34%, transparent) 0 2px, transparent 2px 4px); }
+.limits-panel .limits-recovery-preview { background-image: repeating-linear-gradient(135deg, var(--limits-preview) 0 2px, transparent 2px 4px); }
 .limits-panel .limits-recovery-segment { display: block; flex: none; height: 100%; box-shadow: inset -1px 0 var(--card); background: color-mix(in srgb, var(--limits-fill) var(--recovery-strength), var(--card)); }
 .limits-panel .limits-recovery-segment--unresolved { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--limits-fill) 40%, var(--card)) 0 3px, color-mix(in srgb, var(--limits-fill) 12%, var(--card)) 3px 6px); }
 .limits-panel .limits-reset { color: var(--muted-foreground); font-size: 11px; line-height: 1.6; font-variant-numeric: tabular-nums; margin-top: 5px; overflow-wrap: anywhere; }

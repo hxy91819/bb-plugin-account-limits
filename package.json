@@ -106,6 +106,7 @@
     "weekly-pace.ts",
     "panel-styles.ts",
     "quota-presentation.ts",
+    "quota-meter.ts",
     "quota-ui.ts",
     "provider-icons.tsx",
     "usage.ts",
