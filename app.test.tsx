@@ -171,19 +171,24 @@ test("两种来源的池恢复分段直接显示时间和增量，切换模式�
     const widths = () => Array.from(weekly().querySelectorAll<HTMLElement>("[title]"), segment => Number(parseFloat(segment.style.width).toFixed(1)));
     assert.deepEqual(widths(), [20, 66.7, 13.3]);
     const schedule = group.getByRole("group", { name: "预计恢复周额度" });
-    assert.match(schedule.textContent!, /24h 内 \+80%.*1分钟后\+66.7%.*3小时后\+13.3%/u);
-    assert.ok(within(schedule).getByTitle(/soon \+66.7 个百分点/u));
+    assert.equal(schedule.textContent, "24h 内 +80%");
+    const brace = schedule.querySelector("svg")!;
+    assert.equal(brace.style.width, "80%");
+    assert.equal(brace.style.marginLeft, "20%");
+    assert.match(schedule.title, /soon \+66.7 个百分点/u);
     await act(async () => { slot.getByRole("button", { name: "已用（Used）" }).click(); });
     assert.equal(weekly().getAttribute("aria-valuenow"), "80");
     assert.deepEqual(widths(), [13.3, 66.7]);
     assert.match(weekly().lastElementChild!.getAttribute("title")!, /预计恢复 66.7 个百分点 · 预计剩余 86.7%/u);
-    assert.match(schedule.textContent!, /1分钟后\+66.7%.*3小时后\+13.3%/u);
+    assert.equal(schedule.textContent, "24h 内 +80%");
+    assert.equal(brace.style.marginLeft, "0%");
     await act(async () => { t.mock.timers.tick(60_000); });
     assert.equal(weekly().getAttribute("aria-valuenow"), "80");
     assert.ok(group.getByTitle("已到重置时间，待刷新 · 66.7 个百分点"));
     assert.match(weekly().lastElementChild!.getAttribute("title")!, /预计恢复 13.3 个百分点 · later/u);
     assert.equal(group.queryByTitle(/预计剩余/u), null);
-    assert.doesNotMatch(schedule.textContent!, /24h|66.7%/u);
+    assert.equal(schedule.textContent, "2小时59分钟后 +13.3%");
+    assert.equal(parseFloat(brace.style.width).toFixed(1), "13.3");
     await act(async () => { setAccountDetails(slot, true); });
     const account = within(slot.getByRole("region", { name: "later 的额度" }));
     assert.ok(account.getByText("还剩 2 小时 59 分钟重置"));
@@ -1919,7 +1924,7 @@ test("an ok Claude account with cached email fallback plan stays merged in the s
   assert.equal(within(compact.container).getByTitle("4 个账号").textContent, "4");
 });
 
-test("周恢复按未来 24 小时累计，跨日的后续批次只列单次增量", async t => {
+test("只有一批在未来 24 小时内恢复时，括号标注该批倒计时和增量", async t => {
   installTestPluginRuntime(); dom.window.localStorage.clear();
   const now = Date.parse("2026-10-15T21:00:00Z");
   t.mock.timers.enable({ apis: ["Date"], now });
@@ -1938,6 +1943,7 @@ test("周恢复按未来 24 小时累计，跨日的后续批次只列单次增�
   const compact = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
   t.after(() => { compact.lifecycle.unmount(); dom.window.localStorage.clear(); });
   const schedule = await compact.findByRole("group", { name: "预计恢复周额度" });
-  assert.equal(schedule.textContent, "预计恢复24h 内 +30%5小时后+30%27小时后+30%3天1小时后+15%");
-  assert.match(within(schedule).getByTitle(/Demo 1/u).title, /30 个百分点/u);
+  assert.equal(schedule.textContent, "5小时后 +30%");
+  assert.match(schedule.title, /Demo 1 .*30 个百分点/u);
+  assert.equal(schedule.querySelector("svg")!.style.width, "30%");
 });

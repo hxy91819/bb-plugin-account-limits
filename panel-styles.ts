@@ -258,15 +258,10 @@ export const panelStyles = `
 .limits-panel .limits-weekly .limits-meter-number { font-size: 21px; font-weight: 650; }
 .limits-panel .limits-weekly .limits-meter-track { height: 9px; }
 .limits-panel .limits-pool .limits-weekly .limits-meter-track { height: 12px; }
-.limits-panel .limits-forecast { margin: 10px 0 6px; font-size: 11px; font-variant-numeric: tabular-nums; }
-.limits-panel .limits-forecast-title { display: flex; justify-content: space-between; color: var(--muted-foreground); margin-bottom: 6px; }
-.limits-panel .limits-forecast-title strong { color: var(--foreground); font-weight: 550; }
-.limits-panel .limits-forecast-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(80px, 100%), 1fr)); gap: 4px; }
-.limits-panel .limits-forecast-step { padding: 6px 4px; background: var(--limits-soft); border-radius: 6px; }
-.limits-panel .limits-forecast-step time { display: flex; align-items: center; gap: 3px; font-size: 10px; color: var(--muted-foreground); }
-.limits-panel .limits-forecast-step i { width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--limits-fill) var(--recovery-strength), var(--card)); }
-.limits-panel .limits-forecast-step strong { display: inline-block; margin-top: 3px; font-size: 14px; font-weight: 600; }
-.limits-panel .limits-forecast-step small { margin-left: 4px; color: var(--muted-foreground); white-space: nowrap; }
+.limits-panel .limits-forecast { margin: 3px 0; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.limits-panel .limits-forecast svg { display: block; height: 9px; overflow: visible; }
+.limits-panel .limits-forecast span { display: block; margin-left: clamp(0px, var(--brace-center) - 6em, 100% - 12em); width: min(12em, 100%); text-align: center; line-height: 1.6; }
+.limits-panel .limits-forecast strong { color: var(--foreground); font-weight: 600; }
 .limits-panel .limits-meter-track:has(.limits-meter-unknown) { display:flex; }
 .limits-panel .limits-meter-known { height:100%; flex-shrink:0; }
 .limits-panel .limits-meter-unknown { height:100%; background:var(--muted-foreground); opacity:.45; border-left:2px solid var(--background); }

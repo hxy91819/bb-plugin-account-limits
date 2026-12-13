@@ -123,28 +123,20 @@ function recoveryDetail(step: PoolRecoveryStep) {
   return step.contributions.map(item => `${item.label} +${recoveryNumber(item.gainPercent)} 个百分点`).join("、");
 }
 
-function RecoverySchedule({ recovery, now }: { recovery: PoolRecovery; now: number }) {
-  const total = recovery.steps.reduce((sum, step) => Date.parse(step.resetsAt) <= now + 86_400_000 ? sum + step.gainPercent : sum, 0);
-  return <div className="limits-forecast" role="group" aria-label="预计恢复周额度">
-    <div className="limits-forecast-title">
-      <span>预计恢复</span>
-      {total > 0 && !recovery.overduePercent && !recovery.unknownPercent &&
-        <strong>24h 内 +{recoveryNumber(total)}%</strong>}
-    </div>
-    <div className="limits-forecast-steps">
-      {recovery.steps.slice(0, 3).map((step, index) => {
-        const minutes = Math.ceil((Date.parse(step.resetsAt) - now) / 60_000);
-        const hours = Math.floor(minutes / 60);
-        const time = hours >= 48 ? `${Math.floor(hours / 24)}天${hours % 24 ? hours % 24 + "小时" : ""}`
-          : hours ? `${hours}小时${minutes % 60 ? minutes % 60 + "分" : ""}` : `${minutes}分钟`;
-        const detail = `${new Date(step.resetsAt).toLocaleString()} · ${recoveryDetail(step)}`;
-        return <div className="limits-forecast-step" key={step.resetsAt} title={detail} aria-description={detail}>
-          <time dateTime={step.resetsAt}><i aria-hidden="true" style={{ "--recovery-strength": `${recoveryStrength(index, recovery.steps.length)}%` } as CSSProperties} />{time}后</time>
-          <strong>+{recoveryNumber(step.gainPercent)}%</strong>
-          {step.contributions.length > 1 && <small>{step.contributions.length} 个账号</small>}
-        </div>;
-      })}
-    </div>
+function RecoveryBrace({ recovery, mode, now }: { recovery: PoolRecovery; mode: DisplayMode; now: number }) {
+  const first = recovery.steps[0];
+  if (!first) return null;
+  const upcoming = recovery.steps.filter(step => Date.parse(step.resetsAt) <= now + 86_400_000);
+  const grouped = upcoming.length > 1 && !recovery.overduePercent && !recovery.unknownPercent;
+  const gain = grouped ? upcoming.reduce((sum, step) => sum + step.gainPercent, 0) : first.gainPercent;
+  const start = mode === "used" ? Math.max(0, recovery.usedPercent - gain) : recovery.remainingPercent + recovery.overduePercent;
+  const time = grouped ? "24h 内" : compactReset(first.resetsAt, now).replace(/^还剩 /u, "").replace(/ 0 分钟重置$/u, "重置").replace(/重置$/u, "后").replaceAll(" ", "");
+  const detail = recovery.steps.map(step => `${new Date(step.resetsAt).toLocaleString()} · ${recoveryDetail(step)}`).join("\n");
+  return <div className="limits-forecast" role="group" aria-label="预计恢复周额度" aria-description={detail} title={detail}>
+    <svg aria-hidden="true" viewBox="0 0 100 10" preserveAspectRatio="none" style={{ marginLeft: `${start}%`, width: `${gain}%` }}>
+      <path d="M0 0 Q0 4 7 4 H43 Q50 4 50 10 Q50 4 57 4 H93 Q100 4 100 0" fill="none" stroke="currentColor" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
+    </svg>
+    <span style={{ "--brace-center": `${start + gain / 2}%` } as CSSProperties}>{time} <strong>+{recoveryNumber(gain)}%</strong></span>
   </div>;
 }
 
@@ -241,7 +233,7 @@ function WindowMeter({ window, now, mode }: { window: MeterWindow; now: number; 
         ? <><div className="limits-meter-known" style={{ width: `${window.coverage}%` }}><div className="limits-meter-fill" style={{ width: `${percent}%` }} /></div><span className="limits-meter-unknown" style={{ width: `${100 - window.coverage}%` }} title="额度未知" /></>
         : window.recovery && window.recovery.usedPercent > 0 ? <RecoverySegments recovery={window.recovery} mode={mode} now={now} /> : <div className="limits-meter-fill" style={{ width: `${percent}%` }} />}
     </div>
-    {schedule && <RecoverySchedule recovery={schedule} now={now} />}
+    {schedule && <RecoveryBrace recovery={schedule} mode={mode} now={now} />}
     {window.nextReset
       ? <>{showNext && <NextReset summary={window.nextReset} now={now} single={!window.multiAccount} />}{window.detail && <p className="limits-reset limits-pool-coverage">{window.detail}</p>}</>
       : <p className="limits-reset">{window.detail ? `${reset} · ${window.detail}` : reset}</p>}
