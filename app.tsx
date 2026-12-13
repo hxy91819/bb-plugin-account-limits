@@ -213,6 +213,40 @@ function NextReset({ summary, now, single }: { summary: NextWeeklyReset; now: nu
   </div>;
 }
 
+type QuotaIconName = "Gemini 周额度" | "Claude / GPT 周额度" | "套餐额度" | "按量预算";
+
+function quotaIconName(label: string): QuotaIconName | null {
+  switch (label) {
+    case "Gem周": return "Gemini 周额度";
+    case "C/G周": return "Claude / GPT 周额度";
+    case "套餐": return "套餐额度";
+    case "按量": return "按量预算";
+    default: return null;
+  }
+}
+
+function QuotaIcon({ name }: { name: QuotaIconName }) {
+  return <span className="limits-quota-icon" role="img" aria-label={name}>
+    {name === "Gemini 周额度" ? <ProviderBrandIcon brand="gemini" />
+      : name === "Claude / GPT 周额度" ? <><ProviderBrandIcon brand="claude" /><ProviderBrandIcon brand="openai" /></>
+      : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {name === "套餐额度"
+          ? <><rect x="2" y="4" width="20" height="16" rx="3" /><path d="M2 9h20M6 15h4" /></>
+          : <><path d="M3 19a10 10 0 1 1 18 0H3Z" /><path d="m12 15 5-6" /><circle cx="12" cy="15" r="1" /></>}
+      </svg>}
+  </span>;
+}
+
+function MeterLabel({ label, displayLabel }: { label: string; displayLabel?: string }) {
+  const period = quotaWindowPeriod(label);
+  const family = period?.period === "7d" ? quotaIconName(`${period.family}周`) : null;
+  const budget = displayLabel === "套餐额度" || displayLabel === "按量预算" ? displayLabel : null;
+  const icon = family ?? budget;
+  return <span className="limits-meter-label" title={icon ?? displayLabel ?? shortWindowLabel(label)}>
+    {icon && <QuotaIcon name={icon} />}{family ? "周" : displayLabel ?? shortWindowLabel(label)}
+  </span>;
+}
+
 function WindowMeter({ window, now, mode }: { window: MeterWindow; now: number; mode: DisplayMode }) {
   const label = displayWindowLabel(window);
   const remaining = remainingPercent(window.usedPercent);
@@ -227,7 +261,7 @@ function WindowMeter({ window, now, mode }: { window: MeterWindow; now: number; 
   return <li className="limits-meter" data-pace={window.pace?.level} data-tone={window.partial ? "unknown" : quotaTone(window.usedPercent, window.pace)} data-depleted={!window.partial && depleted || undefined} data-warning={!window.partial && remaining <= 20 && !depleted || undefined}>
     <div className="limits-meter-heading">
       <div className="limits-meter-title">
-        <span className="limits-meter-label" title={window.displayLabel ?? shortWindowLabel(label)}>{window.displayLabel ?? shortWindowLabel(label)}</span>
+        <MeterLabel label={label} displayLabel={window.displayLabel} />
         {advice && <span className="limits-pace" data-level={advice.level} role="note"
           aria-label={`周额度建议：${advice.label}。${window.pooled && !advice.prioritize ? "整池节奏。" : ""}${advice.reason}`} title={advice.reason}>{advice.label}</span>}
       </div>
@@ -363,13 +397,21 @@ function FableMeter({ estimate, now, mode }: { estimate: FableWeekly; now: numbe
   </div>;
 }
 
-function PoolUsage({ provider, now, mode, showFailures, unassigned = 0, queryFailures = 0 }: { provider: PanelProvider; now: number; mode: DisplayMode; showFailures: boolean; unassigned?: number; queryFailures?: number }) {
-  const groups = useMemo(() => groupAccountPools(provider.id, providerAccounts(provider)), [provider]);
+function PoolUsage({ provider, now, mode, view, showFailures, unassigned = 0, queryFailures = 0 }: { provider: PanelProvider; now: number; mode: DisplayMode; view: PanelView; showFailures: boolean; unassigned?: number; queryFailures?: number }) {
+  const accounts = useMemo(() => providerAccounts(provider), [provider]);
+  const groups = useMemo(() => groupAccountPools(provider.id, accounts), [provider.id, accounts]);
+  const single = accounts.length === 1;
+  if (single && view === "accounts") {
+    return <>
+      <UnknownAccounts accounts={accounts} now={now} showFailures={false} />
+      {provider.fableWeekly && <FableMeter estimate={provider.fableWeekly} now={now} mode={mode} />}
+    </>;
+  }
   return <div className="limits-pools">
     {groups.map(group => <section key={group.id}
       className="limits-pool"
-      aria-label={group.label ? `${group.label} 的池额度` : undefined}>
-      <h3 className="limits-pool-label" title={group.note}><PanelIcon name="pool" />{group.label ?? "资源池"}<span className="limits-pool-count">{group.accounts.length} 个账号汇总</span>{group.estimated && <span>含估算</span>}</h3>
+      aria-label={!single && group.label ? `${group.label} 的池额度` : undefined}>
+      {!single && <h3 className="limits-pool-label" title={group.note}><PanelIcon name="pool" />{group.label ?? "资源池"}<span className="limits-pool-count">{group.accounts.length} 个账号汇总</span>{group.estimated && <span>含估算</span>}</h3>}
       <UnknownAccounts accounts={group.accounts} now={now} showFailures={showFailures} />
       <PoolGroupUsage fableWeekly={provider.fableWeekly} providerId={provider.id} accounts={group.accounts} providerUsage={provider.usage} updatedAt={provider.updatedAt} now={now} mode={mode} queryFailures={queryFailures} unassigned={unassigned} />
     </section>)}
@@ -598,7 +640,7 @@ function AccountLimitsPanel({ store }: { store: QuotaUiStore }) {
               </button>
             </div>
           </header>
-          <div className="limits-provider-body"><PoolUsage showFailures={!hideFailures && view === "pool"} provider={provider} now={now} mode={mode} />
+          <div className="limits-provider-body"><PoolUsage view={view} showFailures={!hideFailures && view === "pool"} provider={provider} now={now} mode={mode} />
             {view === "accounts" && <section className="limits-account-details" aria-label="账号详情"><h3>账号详情</h3><AccountUsage provider={provider} now={now} mode={mode} hideFailures={hideFailures} /></section>}</div>
         </article>)}
       </section>)}
@@ -709,7 +751,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
     {entries.length > 0 && <div className="limits-compact-services" aria-label="额度服务">
       {entries.map(entry => {
         const metrics = entry.rawMetrics.map(metric => ({ ...metric,
-          family: metric.label === "Gem周" ? "Gemini" : metric.label === "C/G周" ? "Claude / GPT" : null,
+          icon: quotaIconName(metric.label),
           percent: metric.usedPercent === null ? null : formatQuotaPercent(mode === "used" ? metric.usedPercent : 100 - metric.usedPercent, 1),
           tone: metric.partial ? "unknown" : quotaTone(metric.usedPercent, metric.pace),
         }));
@@ -718,29 +760,27 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
           if (!metric.partial) return value;
           return `${value}${metric.percent === null ? "" : "*"} · ${metric.reportingAccounts}/${metric.totalAccounts}`;
         };
-        const summary = metrics.map(metric => `${metric.family ? `${metric.family} 周额度` : metrics.length === 1 ? metric.fullLabel : metric.label}${metric.percent === null ? " —" : `${mode === "used" ? "已用" : "剩余"} ${metric.percent}%${metric.partial ? "*" : ""}`}`).join("，");
+        const summary = metrics.map(metric => `${metric.icon && metric.label.endsWith("周") ? metric.icon : metrics.length === 1 ? metric.fullLabel : metric.label}${metric.percent === null ? " —" : `${mode === "used" ? "已用" : "剩余"} ${metric.percent}%${metric.partial ? "*" : ""}`}`).join("，");
         const detail = metrics.map(metric => {
           const advice = metric.pace ? weeklyPaceAdvice(metric.pace) : null;
           return `${metric.fullLabel}${advice ? ` · ${advice.label}${advice.prioritize ? `（${advice.reason}）` : ""}` : ""} · ${metric.detail}`;
         }).join("；");
         const overview = metrics.length > 2 || (metrics.length > 1 && metrics.some(metric => metric.partial));
         const count = entry.accountCount > 1 && !metrics.some(metric => metric.partial) ? `${entry.accountCount} 个账号` : null;
-        const families = metrics.some(metric => metric.family);
+        const hasIcons = metrics.some(metric => metric.icon);
         return <button type="button" key={entry.key} className="limits-compact-service" data-overview={overview || undefined} data-tone={metrics.length === 1 ? metrics[0]!.tone : "normal"} aria-pressed={entry.key === active?.key}
           aria-label={entry.name} aria-description={[count, summary].filter(Boolean).join("，")}
-          title={`${entry.name} · ${entry.machine.displayName} · ${sourceNames[entry.machine.source ?? "cliproxy"]}${summary ? ` · ${summary}（池汇总，各项分别统计） · ${detail}` : ""}`}
+          title={`${entry.name} · ${entry.machine.displayName} · ${sourceNames[entry.machine.source ?? "cliproxy"]}${summary ? ` · ${summary}${entry.accountCount > 1 ? "（池汇总，各项分别统计）" : ""} · ${detail}` : ""}`}
           onClick={() => setSelected(entry.key)}>
           <span className="limits-compact-service-heading">
             <ProviderMark id={entry.provider.id} name={entry.provider.displayName} />
             <span className="limits-compact-service-name">{entry.tier ?? entry.service}</span>
             {count && <span className="limits-compact-count" title={count}>{entry.accountCount}</span>}
           </span>
-          {metrics.length > 1 || families ? <span className="limits-compact-service-metrics" data-cursor={(!overview && entry.provider.id.includes("cursor")) || undefined}>
+          {metrics.length > 1 || hasIcons ? <span className="limits-compact-service-metrics">
             {metrics.map(metric => <span key={metric.key} className="limits-compact-service-metric" data-tone={metric.tone}
-              data-family={metric.family ?? undefined} title={metric.family ? `${metric.family} 周额度` : undefined}>
-              {metric.family === "Gemini" ? <ProviderBrandIcon brand="gemini" />
-                : metric.family ? <><ProviderBrandIcon brand="claude" /><ProviderBrandIcon brand="openai" /></>
-                : <span>{metric.label}</span>}
+              data-icon={metric.icon ?? undefined} title={metric.icon ?? undefined}>
+              {metric.icon ? <QuotaIcon name={metric.icon} /> : <span>{metric.label}</span>}
               <strong className={metrics.length === 1 ? "limits-compact-service-value" : undefined}>{metricValue(metric)}</strong>
             </span>)}
           </span> : <span className="limits-compact-service-value">{metrics[0] ? metricValue(metrics[0]) : "—"}</span>}
@@ -752,7 +792,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
         {active.machine.error && <p role="alert" className="limits-alert">{active.machine.error}</p>}
         {active.machine.status === "disconnected" ? <p className="limits-empty">此机器未连接，无法读取额度。</p> : <>
           <div className="limits-compact-context"><span title={`${sourceNames[active.machine.source ?? "cliproxy"]} · ${active.machine.displayName}`}>{sourceNames[active.machine.source ?? "cliproxy"]}</span></div>
-          <PoolUsage showFailures={!hideFailures && view === "pool"} provider={active.provider} now={now} mode={mode} />
+          <PoolUsage view={view} showFailures={!hideFailures && view === "pool"} provider={active.provider} now={now} mode={mode} />
           {view === "accounts" && <section className="limits-account-details" aria-label="账号详情"><h3>账号详情</h3>{active.provider.accounts.length ? activeOrderedAccounts.map(account => <section key={account.key} className="limits-compact-account" aria-label={`${account.label} 的额度`}>
             <div className="limits-compact-identity"><h3 title={account.label}>{account.label}</h3>{account.usage.status === "ok" && account.usage.planLabel && <span title={account.usage.planLabel}>{account.usage.planLabel}</span>}</div>
             {account.usage.status === "ok" ? account.usage.windows.length ? <QuotaWindows providerId={active.provider.id} windows={accountWindows(account, now, active.provider.updatedAt).map(window => ({ ...window, displayLabel: shortWindowLabel(window.label) === "周" ? "周额度" : undefined }))} now={now} mode={mode} /> : <p className="limits-message">未报告额度窗口。</p>

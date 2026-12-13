@@ -217,17 +217,12 @@ export const panelStyles = `
 .limits-compact .limits-compact-service-metrics { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 5px; min-width: 0; }
 .limits-compact .limits-compact-service-metric { display: flex; flex-direction: column; align-items: center; justify-content: space-between; min-width: 0; font-size: 10px; line-height: 13px; white-space: nowrap; }
 .limits-compact .limits-compact-service-metric strong { padding-bottom: 1px; font-size: 11px; line-height: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.limits-compact .limits-compact-service-metric[data-family] { flex-direction: row; gap: 2px; }
-.limits-compact .limits-compact-service-metrics[data-cursor] { container: cursor-budgets / inline-size; }
-@container cursor-budgets (min-width: 126px) {
-  .limits-compact .limits-compact-service-metric { flex-direction: row; gap: 2px; }
-  .limits-compact .limits-compact-service-metric > span { font-weight: 400; }
-}
-@container cursor-budgets (min-width: 144px) {
-  .limits-compact .limits-compact-service-metric strong { font-size: 13px; }
-}
-.limits-compact .limits-compact-service-metric img { width: 11px; height: 11px; object-fit: contain; flex: none; }
-.limits-compact .limits-compact-service-metric img + img { margin-left: -5px; }
+.limits-compact .limits-compact-service-metric[data-icon] { flex-direction: row; gap: 2px; }
+.limits-panel .limits-quota-icon { display: inline-flex; align-items: center; vertical-align: middle; flex: none; }
+.limits-panel .limits-quota-icon :is(img, svg) { width: 12px; height: 12px; object-fit: contain; }
+.limits-panel .limits-quota-icon img + img { margin-left: -4px; }
+.limits-panel .limits-meter-label .limits-quota-icon { margin-right: 4px; vertical-align: -2px; }
+.limits-panel .limits-meter-label .limits-quota-icon :is(img, svg) { width: 14px; height: 14px; }
 .limits-compact .limits-compact-service[aria-pressed=true] { color: var(--foreground); background: var(--background); border-color: var(--border); box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 4%, transparent); }
 .limits-compact .limits-compact-service:hover { color: var(--foreground); }
 .limits-compact .limits-compact-service[data-tone=generous] .limits-compact-service-value, .limits-compact .limits-compact-service-metric[data-tone=generous] strong { color: var(--limits-success-text); }
@@ -269,6 +264,6 @@ export const panelStyles = `
 .limits-panel .limits-unknown-accounts { color:var(--muted-foreground); font-size:12px; margin:8px 0; }
 .limits-panel .limits-unknown-accounts p { overflow-wrap:anywhere; }
 .limits-panel .limits-unknown-accounts p > span { display:block; }
-.limits-panel .limits-account-details { margin-top:20px; padding-top:16px; border-top:1px solid var(--limits-line); }
+.limits-panel .limits-pools + .limits-account-details { margin-top:20px; padding-top:16px; border-top:1px solid var(--limits-line); }
 .limits-panel .limits-account-details > h3 { font-size:12px; font-weight:550; color:var(--muted-foreground); margin-bottom:12px; }
 `;

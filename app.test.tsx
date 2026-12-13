@@ -649,6 +649,7 @@ test("Gemini 缓存窗口在账号和池视图按周主、5h 次排列，并保�
   const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc: { readAccountLimits: () => snapshot } });
   t.after(() => { slot.lifecycle.unmount(); resetLegacyPreferences(); });
   await slot.findByText("Gemini 账号");
+  for (const name of ["Gemini 周额度", "Claude / GPT 周额度"]) assert.ok(slot.getByRole("img", { name }));
   assert.deepEqual(within(slot.getByRole("region", { name: "Gemini 账号 的额度" })).getAllByRole("progressbar").map(meter => meter.getAttribute("aria-label")), [
     "Gemini Models: Weekly limit 剩余额度", "Gemini Models: 5-hour limit 剩余额度",
     "Claude and GPT models: Weekly limit 剩余额度", "Claude and GPT models: 5-hour limit 剩余额度",
@@ -658,6 +659,7 @@ test("Gemini 缓存窗口在账号和池视图按周主、5h 次排列，并保�
     "Gem 7d 剩余额度", "Gem 5h 剩余额度", "C/G 7d 剩余额度", "C/G 5h 剩余额度",
   ]);
   assert.deepEqual(windows.map(window => window.usedPercent), [21, 16, 31, 26]);
+  for (const name of ["Gemini 周额度", "Claude / GPT 周额度"]) assert.ok(slot.getByRole("img", { name }));
 });
 
 test("BB native accounts render without optional sources and targeted refresh preserves other sources", async t => {
@@ -1006,23 +1008,39 @@ test("Cursor shows subscription and on-demand budgets separately and follows the
   t.after(() => { compact.lifecycle.unmount(); resetLegacyPreferences(); });
   const cursor = await compact.findByRole("button", { name: "Cursor (SDK)" });
   assert.equal(cursor.querySelectorAll(".limits-compact-service-metric").length, 2);
-  assert.match(cursor.textContent!, /套餐77%按量19%/u);
+  assert.equal(within(cursor).getByTitle("套餐额度").textContent, "77%");
+  assert.equal(within(cursor).getByTitle("按量预算").textContent, "19%");
+  assert.ok(within(cursor).getByRole("img", { name: "套餐额度" }));
+  assert.ok(within(cursor).getByRole("img", { name: "按量预算" }));
   assert.match(cursor.title, /套餐剩余 77%，按量剩余 19%/u);
   const meters = compact.container.querySelectorAll(".limits-meter");
   assert.equal(meters[0]!.hasAttribute("data-warning"), false);
   assert.equal(meters[1]!.getAttribute("data-warning"), "true");
   assert.ok(within(compact.container).getAllByText("套餐额度").length > 0);
   assert.ok(within(compact.container).getAllByText("按量预算").length > 0);
-  assert.equal(within(compact.container).getAllByRole("progressbar").length, 4);
+  assert.equal(within(compact.container).getAllByRole("progressbar").length, 2);
   const full = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc });
   t.after(() => full.lifecycle.unmount());
   await act(async () => { within(full.container).getByRole("button", { name: "已用（Used）" }).click(); });
   assert.match(cursor.title, /套餐已用 23%，按量已用 81%/u);
-  assert.match(cursor.textContent!, /套餐23%按量81%/u);
-  assert.equal(within(compact.container.querySelector(".limits-pools")!).getByRole("progressbar", { name: "Plan usage 已用额度" }).getAttribute("aria-valuenow"), "23");
-  assert.equal(within(compact.container.querySelector(".limits-pools")!).getByRole("progressbar", { name: "On-demand spend 已用额度" }).getAttribute("aria-valuenow"), "81");
+  assert.equal(within(cursor).getByTitle("套餐额度").textContent, "23%");
+  assert.equal(within(cursor).getByTitle("按量预算").textContent, "81%");
+  assert.equal(within(compact.container).getByRole("progressbar", { name: "Plan usage 已用额度" }).getAttribute("aria-valuenow"), "23");
+  assert.equal(within(compact.container).getByRole("progressbar", { name: "On-demand spend 已用额度" }).getAttribute("aria-valuenow"), "81");
   assert.ok(within(full.container).getAllByText("套餐额度").length > 0);
   assert.ok(within(full.container).getAllByText("按量预算").length > 0);
+  for (const root of [compact, full]) {
+    const scope = within(root.container);
+    assert.equal(scope.queryByText("资源池"), null);
+    assert.equal(scope.getAllByRole("progressbar").length, 2);
+  }
+  await act(async () => { setAccountDetails(compact, false); });
+  for (const root of [compact, full]) {
+    const scope = within(root.container);
+    assert.equal(scope.queryByText("1 个账号汇总"), null);
+    assert.equal(scope.queryByRole("region", { name: "账号详情" }), null);
+    assert.equal(scope.getAllByRole("progressbar").length, 2);
+  }
 });
 
 test("池把整池节奏和最近账号余量分开显示，两种来源及百分比模式均不额外请求", async t => {
@@ -1442,7 +1460,7 @@ test("5h-only observations stay secondary and explicitly leave weekly quota unkn
   await slot.findByText("Legacy");
   const detail = within(slot.getByRole("region", { name: "Legacy 的额度" }));
   assert.ok(detail.getByText("周额度未返回"));
-  assert.equal(slot.getAllByRole("progressbar").length, 2);
+  assert.equal(slot.getAllByRole("progressbar").length, 1);
   assert.equal(detail.getByRole("progressbar").getAttribute("aria-valuenow"), "80");
   assert.equal(slot.container.querySelectorAll(".limits-meter-track").length, 0);
 });
@@ -1468,7 +1486,7 @@ test("native Codex model sessions stay attached to their own weekly quota", asyn
   const b = within(detail.getByRole("group", { name: "demo-b 周额度" }));
   assert.ok(b.getByText("demo-b 周额度未返回"));
   assert.equal(b.getByRole("progressbar").getAttribute("aria-valuenow"), "70");
-  assert.equal(slot.container.querySelectorAll(".limits-meter-track").length, 2);
+  assert.equal(slot.container.querySelectorAll(".limits-meter-track").length, 1);
 });
 
 test("quota monitor notifies the resource pool independent of account/pool and display mode", async t => {
@@ -1656,7 +1674,8 @@ test("pool summary is the default and account details expand below it across bot
   const snapshot: AccountLimitsPanelSnapshot = { machines: [{ id: "demo", displayName: "Proxy", source: "cliproxy", status: "connected", error: null,
     providers: [{ id: "cliproxy-codex", displayName: "Codex", updatedAt: null,
       usage: { status: "ok", planLabel: null, windows: [] }, accounts: [{ key: "a", label: "Example account", weight: 1,
-        usage: { status: "ok", planLabel: "Pro", windows: [{ label: "Weekly limit", usedPercent: 30, resetsAt: null }] } }] }] }] };
+        usage: { status: "ok", planLabel: "Pro", windows: [{ label: "Weekly limit", usedPercent: 30, resetsAt: null }] } },
+        { key: "b", label: "Second account", weight: 1, usage: { status: "ok", planLabel: "Pro", windows: [{ label: "Weekly limit", usedPercent: 50, resetsAt: null }] } }] }] }] };
   const rpc = { readAccountLimits: () => { reads++; return snapshot; } };
   const full = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc });
   t.after(() => { full.lifecycle.unmount(); dom.window.localStorage.clear(); });
