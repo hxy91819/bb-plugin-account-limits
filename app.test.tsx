@@ -137,7 +137,7 @@ test("周额度建议覆盖两种来源和账号/池视图，模型上限与缺�
   }
 });
 
-test("两种来源的池恢复分段以悬停提示展示，切换模式或跨过重置时间不增加实际余量和请求", async t => {
+test("两种来源的池恢复分段直接显示时间和增量，切换模式或跨过重置时间不增加实际余量和请求", async t => {
   installTestPluginRuntime();
   t.mock.timers.enable({ apis: ["Date", "setInterval"], now: new Date("2026-10-15T00:00:00Z") });
   const app = await loadPluginApp(() => import("./app.js"));
@@ -151,7 +151,7 @@ test("两种来源的池恢复分段以悬停提示展示，切换模式或跨�
         { ...(source === "account-pool" ? { id: "model-fable" } : {}), label: "Weekly scoped limit", usedPercent: 50, resetsAt: at(7_200_000) },
       ] } });
     const snapshot: AccountLimitsPanelSnapshot = { machines: [{ id: source, source, displayName: source, status: "connected", error: null,
-      providers: [{ id: source === "cliproxy" ? "cliproxy-claude" : "account-pool:claude-code", displayName: "Claude", updatedAt: null,
+      providers: [{ id: source === "cliproxy" ? "cliproxy-claude" : "account-pool:claude-code", displayName: "Claude", updatedAt: at(0),
         usage: { status: "ok", planLabel: null, windows: [] }, accounts: [
           make("soon", 2, 100, at(30_000)), make("later", 1, 40, at(10_800_000)),
         ] }],
@@ -168,13 +168,18 @@ test("两种来源的池恢复分段以悬停提示展示，切换模式或跨�
     assert.equal(slot.queryByRole("dialog", { hidden: true }), null);
     assert.ok(group.getByTitle(/预计恢复 66.7 个百分点 · 预计剩余 86.7%/u));
     assert.ok(group.getByTitle(/预计恢复 13.3 个百分点 · 预计剩余 100%/u));
+    const schedule = group.getByRole("group", { name: "预计恢复周额度" });
+    assert.match(schedule.textContent!, /24h 内 \+80%.*1分钟后\+66.7%.*3小时后\+13.3%/u);
+    assert.ok(within(schedule).getByTitle(/soon \+66.7 个百分点/u));
     await act(async () => { slot.getByRole("button", { name: "已用（Used）" }).click(); });
     assert.equal(weekly().getAttribute("aria-valuenow"), "80");
     assert.ok(group.getByTitle(/预计恢复 66.7 个百分点 · 预计剩余 86.7%/u));
     await act(async () => { t.mock.timers.tick(60_000); });
     assert.equal(weekly().getAttribute("aria-valuenow"), "80");
     assert.ok(group.getByTitle("已到重置时间，待刷新 · 66.7 个百分点"));
-    assert.ok(group.getByTitle(/预计恢复 13.3 个百分点 · 预计剩余 33.3%/u));
+    assert.ok(group.getByTitle(/预计恢复 13.3 个百分点 · later/u));
+    assert.equal(group.queryByTitle(/预计剩余/u), null);
+    assert.doesNotMatch(schedule.textContent!, /24h|66.7%/u);
     await act(async () => { setAccountDetails(slot, true); });
     const account = within(slot.getByRole("region", { name: "later 的额度" }));
     assert.ok(account.getByText("还剩 2 小时 59 分钟重置"));
@@ -1908,4 +1913,27 @@ test("an ok Claude account with cached email fallback plan stays merged in the s
   assert.equal(cards[0]!.getAttribute("aria-label"), "Claude");
   assert.equal(within(compact.container).queryByRole("button", { name: /未标套餐|套餐未识别/u }), null);
   assert.equal(within(compact.container).getByTitle("4 个账号").textContent, "4");
+});
+
+test("周恢复按未来 24 小时累计，跨日的后续批次只列单次增量", async t => {
+  installTestPluginRuntime(); dom.window.localStorage.clear();
+  const now = Date.parse("2026-10-15T21:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const app = await loadPluginApp(() => import("./app.js"));
+  const footer = app.experimentalSidebarFooterItems[0]!;
+  if (footer.kind !== "disclosure") throw new Error("Missing compact panel");
+  const accounts = [5, 27, 73, 95].map((hours, i) => ({
+    key: String(i), label: `Demo ${i}`, weight: 1,
+    usage: { status: "ok" as const, planLabel: i < 2 ? "Ultra" : "Max 5x", windows: [
+      { label: "Weekly limit", usedPercent: 90, resetsAt: new Date(now + hours * 3_600_000).toISOString() },
+    ] },
+  }));
+  const snapshot: AccountLimitsPanelSnapshot = { machines: [{ id: "test", source: "cliproxy", displayName: "Demo", status: "connected", error: null,
+    providers: [{ id: "cliproxy-claude", displayName: "Claude", updatedAt: new Date(now).toISOString(),
+      usage: { status: "ok", planLabel: null, windows: [] }, accounts }] }] };
+  const compact = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
+  t.after(() => { compact.lifecycle.unmount(); dom.window.localStorage.clear(); });
+  const schedule = await compact.findByRole("group", { name: "预计恢复周额度" });
+  assert.equal(schedule.textContent, "预计恢复24h 内 +30%5小时后+30%27小时后+30%3天1小时后+15%");
+  assert.match(within(schedule).getByTitle(/Demo 1/u).title, /30 个百分点/u);
 });

@@ -1,12 +1,12 @@
-import type { QuotaAccount } from "./contract.js";
-import { normalizeCliproxyWindow } from "./pool.js";
+import { buildWeeklyPace, isWeeklyBudget } from "./weekly-pace.js";
+import { normalizeCliproxyWindow, type PoolAccount } from "./pool.js";
 
 export interface PoolRecoveryStep {
   resetsAt: string;
   /** 对整个窗口池的增量，单位是百分点，不是当前余量的百分比。 */
   gainPercent: number;
-  remainingPercent: number;
-  accounts: number;
+  remainingPercent: number | null;
+  contributions: { label: string; gainPercent: number }[];
 }
 
 export interface PoolRecovery {
@@ -22,13 +22,13 @@ export interface PoolRecovery {
  * 与池均值保持同一窗口身份、首条去重、健康账号及权重分母；不修改池或 RPC。
  */
 export function buildPoolRecovery(
-  accounts: readonly QuotaAccount[], windowId: string, now: number,
+  accounts: readonly PoolAccount[], windowId: string, now: number, fallbackUpdatedAt: string | null = null,
 ): PoolRecovery | null {
   const entries = accounts.flatMap(account => {
-    if (account.usage.status !== "ok") return [];
+    if (account.usage.status !== "ok" || (account.poolWindowIds && !account.poolWindowIds.includes(windowId))) return [];
     const window = account.usage.windows.find(window => (window.id ?? normalizeCliproxyWindow(window.label).id) === windowId);
     if (!window) return [];
-    return [{ window, weight: Number.isFinite(account.weight) && account.weight > 0 ? account.weight : 1 }];
+    return [{ account, window, weight: Number.isFinite(account.weight) && account.weight > 0 ? account.weight : 1 }];
   });
   if (entries.length === 0) return null;
   const totalWeight = entries.reduce((sum, entry) => sum + entry.weight, 0);
@@ -36,8 +36,8 @@ export function buildPoolRecovery(
   const remainingPercent = Math.max(0, Math.min(100, 100 - usedPercent));
   let unknownPercent = 0;
   let overduePercent = 0;
-  const groups = new Map<number, { gainPercent: number; accounts: number }>();
-  for (const { window, weight } of entries) {
+  const groups = new Map<number, PoolRecoveryStep>();
+  for (const { account, window, weight } of entries) {
     const gainPercent = weight * window.usedPercent / totalWeight;
     if (gainPercent <= 0) continue;
     const resetsAt = window.resetsAt === null ? NaN : Date.parse(window.resetsAt);
@@ -46,17 +46,23 @@ export function buildPoolRecovery(
     } else if (resetsAt <= now) {
       // 过期的测量还未刷新，不能将预计重置当成已恢复。
       overduePercent += gainPercent;
+    } else if (isWeeklyBudget(window.label) && buildWeeklyPace([account], windowId, now, fallbackUpdatedAt).level === "unknown") {
+      unknownPercent += gainPercent;
     } else {
-      const group = groups.get(resetsAt) ?? { gainPercent: 0, accounts: 0 };
+      let group = groups.get(resetsAt);
+      if (!group) {
+        group = { resetsAt: new Date(resetsAt).toISOString(), gainPercent: 0, contributions: [], remainingPercent: null };
+        groups.set(resetsAt, group);
+      }
       group.gainPercent += gainPercent;
-      group.accounts += 1;
-      groups.set(resetsAt, group);
+      group.contributions.push({ label: account.label, gainPercent });
     }
   }
   let projected = remainingPercent;
-  const steps = [...groups].sort(([a], [b]) => a - b).map(([time, group]) => {
+  const steps = [...groups].sort(([a], [b]) => a - b).map(([, group]) => {
     projected = Math.min(100, projected + group.gainPercent);
-    return { resetsAt: new Date(time).toISOString(), ...group, remainingPercent: projected };
+    if (!unknownPercent && !overduePercent) group.remainingPercent = projected;
+    return group;
   });
   return { usedPercent, remainingPercent, steps, unknownPercent, overduePercent };
 }

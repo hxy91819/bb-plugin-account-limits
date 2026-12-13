@@ -7,7 +7,7 @@ import { AntigravityIcon, GrokIcon, ProviderBrandIcon, providerBrand } from "./p
 import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, quotaProviderRefreshInput, compactServiceSummaries, compactServiceTypes, orderAccountsByReset, quotaTone, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
 import { useQuotaData, useQuotaPreference, useQuotaChoicePreference } from "./quota-ui.js";
 import { panelStyles } from "./panel-styles.js";
-import { buildPoolRecovery, type PoolRecovery } from "./pool-recovery.js";
+import { buildPoolRecovery, type PoolRecovery, type PoolRecoveryStep } from "./pool-recovery.js";
 import { buildWeeklyPace, isWeeklyBudget, type WeeklyPace } from "./weekly-pace.js";
 import { buildNextWeeklyReset, type NextWeeklyReset, type ResetAccount } from "./pool-reset.js";
 
@@ -16,8 +16,8 @@ function compactReset(value: string | null, now: number): string {
   if (!Number.isFinite(resetAt)) return "重置时间未知";
   const remainingMs = resetAt - now;
   if (remainingMs <= 0) return "已到重置时间，待刷新";
-  const minutes = Math.floor(remainingMs / 60_000);
-  if (minutes < 1) return "不到 1 分钟重置";
+  const minutes = Math.ceil(remainingMs / 60_000);
+  if (remainingMs < 60_000) return "不到 1 分钟重置";
   const hours = Math.floor(minutes / 60);
   const days = Math.floor(hours / 24);
   const duration = days > 0 ? `${days} 天 ${hours % 24} 小时`
@@ -81,7 +81,7 @@ function remainingPercent(usedPercent: number): number {
   return Math.max(0, Math.min(100, 100 - usedPercent));
 }
 
-type MeterWindow = QuotaWindow & { detail?: string; displayLabel?: string; recovery?: PoolRecovery | null; pace?: WeeklyPace | null; pooled?: boolean; nextReset?: NextWeeklyReset; partial?: boolean; coverage?: number | null };
+type MeterWindow = QuotaWindow & { detail?: string; displayLabel?: string; recovery?: PoolRecovery | null; pace?: WeeklyPace | null; pooled?: boolean; multiAccount?: boolean; nextReset?: NextWeeklyReset; partial?: boolean; coverage?: number | null };
 
 function accountWindows(account: QuotaAccount, now: number, updatedAt: string | null): MeterWindow[] {
   if (account.usage.status !== "ok") return [];
@@ -111,13 +111,41 @@ function usePanelStyles(ref?: React.RefObject<HTMLElement | null>) {
   }, [ref]);
 }
 
-const zhNumberFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
 function recoveryNumber(value: number): string {
-  return value > 0 && value < 0.1 ? "<0.1" : zhNumberFormat.format(value);
+  return formatQuotaPercent(value, 1);
 }
 
 function recoveryStrength(index: number, count: number): number {
   return 100 - 60 * index / Math.max(1, count - 1);
+}
+
+function recoveryDetail(step: PoolRecoveryStep) {
+  return step.contributions.map(item => `${item.label} +${recoveryNumber(item.gainPercent)} 个百分点`).join("、");
+}
+
+function RecoverySchedule({ recovery, now }: { recovery: PoolRecovery; now: number }) {
+  const total = recovery.steps.reduce((sum, step) => Date.parse(step.resetsAt) <= now + 86_400_000 ? sum + step.gainPercent : sum, 0);
+  return <div className="limits-forecast" role="group" aria-label="预计恢复周额度">
+    <div className="limits-forecast-title">
+      <span>预计恢复</span>
+      {total > 0 && !recovery.overduePercent && !recovery.unknownPercent &&
+        <strong>24h 内 +{recoveryNumber(total)}%</strong>}
+    </div>
+    <div className="limits-forecast-steps">
+      {recovery.steps.slice(0, 3).map((step, index) => {
+        const minutes = Math.ceil((Date.parse(step.resetsAt) - now) / 60_000);
+        const hours = Math.floor(minutes / 60);
+        const time = hours >= 48 ? `${Math.floor(hours / 24)}天${hours % 24 ? hours % 24 + "小时" : ""}`
+          : hours ? `${hours}小时${minutes % 60 ? minutes % 60 + "分" : ""}` : `${minutes}分钟`;
+        const detail = `${new Date(step.resetsAt).toLocaleString()} · ${recoveryDetail(step)}`;
+        return <div className="limits-forecast-step" key={step.resetsAt} title={detail} aria-description={detail}>
+          <time dateTime={step.resetsAt}><i aria-hidden="true" style={{ "--recovery-strength": `${recoveryStrength(index, recovery.steps.length)}%` } as CSSProperties} />{time}后</time>
+          <strong>+{recoveryNumber(step.gainPercent)}%</strong>
+          {step.contributions.length > 1 && <small>{step.contributions.length} 个账号</small>}
+        </div>;
+      })}
+    </div>
+  </div>;
 }
 
 function RecoverySegments({ recovery, mode, now }: { recovery: PoolRecovery; mode: DisplayMode; now: number }) {
@@ -126,9 +154,9 @@ function RecoverySegments({ recovery, mode, now }: { recovery: PoolRecovery; mod
     { key: "overdue", percent: recovery.overduePercent, kind: "unresolved", strength: 40, title: `已到重置时间，待刷新 · ${recoveryNumber(recovery.overduePercent)} 个百分点` },
     ...recovery.steps.map((step, index) => ({ key: step.resetsAt, percent: step.gainPercent, kind: "future",
       strength: recoveryStrength(index, recovery.steps.length) * (mode === "remaining" ? 0.45 : 1),
-      title: `${compactReset(step.resetsAt, now)} · 预计恢复 ${recoveryNumber(step.gainPercent)} 个百分点 · 预计剩余 ${recoveryNumber(step.remainingPercent)}%`,
+      title: `${compactReset(step.resetsAt, now)} · 预计恢复 ${recoveryNumber(step.gainPercent)} 个百分点${step.remainingPercent === null ? "" : ` · 预计剩余 ${recoveryNumber(step.remainingPercent)}%`} · ${recoveryDetail(step)}`,
     })),
-    { key: "unknown", percent: recovery.unknownPercent, kind: "unresolved", strength: 40, title: `重置时间未知 · ${recoveryNumber(recovery.unknownPercent)} 个百分点，未计入定时预测` },
+    { key: "unknown", percent: recovery.unknownPercent, kind: "unresolved", strength: 40, title: `重置或测量时间待确认 · ${recoveryNumber(recovery.unknownPercent)} 个百分点，未计入定时预测` },
   ];
   return <>{segments.filter(segment => segment.percent > 0).map(segment => <span key={segment.key}
     className={`limits-recovery-segment limits-recovery-segment--${segment.kind}`} aria-hidden="true" title={segment.title}
@@ -160,7 +188,7 @@ function resetAccountLabel(account: ResetAccount): string {
   return `周剩 ${recoveryNumber(account.remainingPercent!)}%${account.state === "blocked" ? "，5h 暂受限" : ""}`;
 }
 
-function NextReset({ summary, now }: { summary: NextWeeklyReset; now: number }) {
+function NextReset({ summary, now, single }: { summary: NextWeeklyReset; now: number; single: boolean }) {
   const prefix = summary.unknownAccounts > 0 ? "最近已知重置" : "最近重置";
   if (summary.resetsAt === null) return <p className="limits-reset limits-next-reset">最近重置时间未知</p>;
   const countdown = compactReset(summary.resetsAt, now).replace(/^还剩 /u, "").replace(/重置$/u, "").replaceAll(" ", "");
@@ -177,9 +205,11 @@ function NextReset({ summary, now }: { summary: NextWeeklyReset; now: number }) 
     + (summary.unknownAccounts > 0 ? `；另有 ${summary.unknownAccounts} 个账号的周窗口或重置时间未知。` : "");
   return <div className="limits-reset limits-next-reset" role="note" aria-label={`${prefix}账号：${countdown}。${details}`} title={details}>
     <span className="limits-next-reset-time">{prefix}：{countdown}</span>
-    <span className="limits-next-reset-divider" aria-hidden="true"> · </span>
-    <span className="limits-next-reset-count">{summary.accounts.length} 个账号 · </span>
-    <span className="limits-next-reset-state" data-state={counts.unknown === summary.accounts.length ? "unknown" : counts.exhausted === summary.accounts.length ? "exhausted" : "available"}>{states.map((state, index) => <span key={state} className={states.length > 1 ? "limits-next-reset-category" : undefined}>{state}{index < states.length - 1 ? "、" : ""}</span>)}</span>
+    {!single && <>
+      <span className="limits-next-reset-divider" aria-hidden="true"> · </span>
+      <span className="limits-next-reset-count">{summary.accounts.length} 个账号 · </span>
+      <span className="limits-next-reset-state" data-state={counts.unknown === summary.accounts.length ? "unknown" : counts.exhausted === summary.accounts.length ? "exhausted" : "available"}>{states.map((state, index) => <span key={state} className={states.length > 1 ? "limits-next-reset-category" : undefined}>{state}{index < states.length - 1 ? "、" : ""}</span>)}</span>
+    </>}
     {prioritize && <span className="limits-next-reset-priority">建议先用</span>}
   </div>;
 }
@@ -191,10 +221,16 @@ function WindowMeter({ window, now, mode }: { window: MeterWindow; now: number; 
   const reset = compactReset(window.resetsAt, now);
   const depleted = remaining <= 10;
   const advice = window.pace ? window.pooled ? weeklyPaceAdvice(window.pace) : { ...window.pace, prioritize: false } : null;
+  const schedule = window.multiAccount && window.nextReset && window.recovery?.steps.length ? window.recovery : null;
+  const next = window.nextReset;
+  const showNext = next && (!schedule || next.resetsAt !== schedule.steps[0]?.resetsAt
+    || next.accounts.length > 1 || next.accounts.some(account => account.prioritize || account.state === "blocked"));
   return <li className="limits-meter" data-pace={window.pace?.level} data-tone={window.partial ? "unknown" : quotaTone(window.usedPercent, window.pace)} data-depleted={!window.partial && depleted || undefined} data-warning={!window.partial && remaining <= 20 && !depleted || undefined}>
     <div className="limits-meter-heading">
       <div className="limits-meter-title">
         <span className="limits-meter-label" title={window.displayLabel ?? shortWindowLabel(label)}>{window.displayLabel ?? shortWindowLabel(label)}</span>
+        {advice && <span className="limits-pace" data-level={advice.level} role="note"
+          aria-label={`周额度建议：${advice.label}。${window.pooled && !advice.prioritize ? "整池节奏。" : ""}${advice.reason}`} title={advice.reason}>{advice.label}</span>}
       </div>
       <span className="limits-meter-number">{`${formatQuotaPercent(percent, window.pooled ? 1 : 0)}%`}</span>
     </div>
@@ -203,12 +239,9 @@ function WindowMeter({ window, now, mode }: { window: MeterWindow; now: number; 
         ? <><div className="limits-meter-known" style={{ width: `${window.coverage}%` }}><div className="limits-meter-fill" style={{ width: `${percent}%` }} /></div><span className="limits-meter-unknown" style={{ width: `${100 - window.coverage}%` }} title="额度未知" /></>
         : window.recovery && window.recovery.usedPercent > 0 ? <RecoverySegments recovery={window.recovery} mode={mode} now={now} /> : <div className="limits-meter-fill" style={{ width: `${percent}%` }} />}
     </div>
-    {advice && <div className="limits-meter-advice">
-      <span className="limits-pace" data-level={advice.level} role="note"
-          aria-label={`周额度建议：${advice.label}。${window.pooled && !advice.prioritize ? "整池节奏。" : ""}${advice.reason}`} title={advice.reason}>{advice.label}</span>
-    </div>}
+    {schedule && <RecoverySchedule recovery={schedule} now={now} />}
     {window.nextReset
-      ? <><NextReset summary={window.nextReset} now={now} />{window.detail && <p className="limits-reset limits-pool-coverage">{window.detail}</p>}</>
+      ? <>{showNext && <NextReset summary={window.nextReset} now={now} single={!window.multiAccount} />}{window.detail && <p className="limits-reset limits-pool-coverage">{window.detail}</p>}</>
       : <p className="limits-reset">{window.detail ? `${reset} · ${window.detail}` : reset}</p>}
   </li>;
 }
@@ -340,9 +373,9 @@ function PoolGroupUsage({ providerId, accounts, providerUsage, updatedAt, now, m
         detail: poolWindowDetail(window, totalCount, failedAccounts, unavailableAccounts),
         partial,
         coverage: unassigned || unknownWeightFailure ? null : poolCoverage(coverageAccounts, window.id),
-        pooled: true,
+        pooled: true, multiAccount: totalCount > 1,
         nextReset: weekly ? buildNextWeeklyReset(accounts, window.id, now, updatedAt) : undefined,
-        recovery: partial ? null : buildPoolRecovery(accounts, window.id, now),
+        recovery: partial ? null : buildPoolRecovery(accounts, window.id, now, updatedAt),
         pace: weekly ? (partial ? partialPoolPace(failedAccounts) : buildWeeklyPace(accounts, window.id, now, updatedAt)) : null,
       };
     });

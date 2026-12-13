@@ -7,7 +7,7 @@ import type { QuotaAccount } from "./contract.js";
 const now = Date.parse("2026-10-15T00:00:00Z");
 const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
 function account(key: string, usedPercent: number, resetsAt: string | null, weight = 1): QuotaAccount {
-  return { key, label: key, weight, usage: { status: "ok", planLabel: null,
+  return { key, label: key, weight, updatedAt: at(0), usage: { status: "ok", planLabel: null,
     windows: [{ label: "Weekly limit", usedPercent, resetsAt }] } };
 }
 
@@ -15,8 +15,8 @@ test("恢复批次按时间排序，使用与池均值相同的加权百分点�
   const accounts = [account("later", 60, at(3)), account("soon", 30, at(1), 2)];
   const forecast = buildPoolRecovery(accounts, "7d", now)!;
   assert.deepEqual(forecast, { usedPercent: 40, remainingPercent: 60, unknownPercent: 0, overduePercent: 0, steps: [
-    { resetsAt: at(1), gainPercent: 20, remainingPercent: 80, accounts: 1 },
-    { resetsAt: at(3), gainPercent: 20, remainingPercent: 100, accounts: 1 },
+    { resetsAt: at(1), gainPercent: 20, remainingPercent: 80, contributions: [{ label: "soon", gainPercent: 20 }] },
+    { resetsAt: at(3), gainPercent: 20, remainingPercent: 100, contributions: [{ label: "later", gainPercent: 20 }] },
   ] });
   const pool = aggregateCliproxyPool(accounts);
   assert.ok(pool.status === "ok");
@@ -27,7 +27,7 @@ test("同一时刻合为一批，零消耗账号保留在窗口分母，不产�
   const accounts = [account("a", 60, at(1)), account("b", 20, "2026-10-15T09:00:00+08:00"), account("unused", 0, at(2), 2)];
   const forecast = buildPoolRecovery(accounts, "7d", now)!;
   assert.equal(forecast.remainingPercent, 80);
-  assert.deepEqual(forecast.steps, [{ resetsAt: at(1), gainPercent: 20, remainingPercent: 100, accounts: 2 }]);
+  assert.deepEqual(forecast.steps, [{ resetsAt: at(1), gainPercent: 20, remainingPercent: 100, contributions: [{ label: "a", gainPercent: 15 }, { label: "b", gainPercent: 5 }] }]);
   assert.deepEqual(buildPoolRecovery([account("unused", 0, at(1))], "7d", now)?.steps, []);
 });
 
@@ -41,7 +41,7 @@ test("未知与已到期测量单独保留，失败或缺窗口账号不稀释�
   assert.equal(forecast.remainingPercent, 60);
   assert.equal(forecast.unknownPercent, 20);
   assert.equal(forecast.overduePercent, 10);
-  assert.deepEqual(forecast.steps, [{ resetsAt: at(1), gainPercent: 10, remainingPercent: 70, accounts: 1 }]);
+  assert.deepEqual(forecast.steps, [{ resetsAt: at(1), gainPercent: 10, remainingPercent: null, contributions: [{ label: "future", gainPercent: 10 }] }]);
   assert.equal(JSON.stringify(accounts), before);
   assert.equal(buildPoolRecovery([], "7d", now), null);
 });
@@ -63,8 +63,19 @@ test("时钟越过重置时间只标记待刷新，当前余量不会自动增�
   const accounts = [account("a", 100, at(1)), account("b", 40, at(2))];
   const initial = buildPoolRecovery(accounts, "7d", now)!;
   assert.equal(initial.remainingPercent, 30);
-  const later = buildPoolRecovery(accounts, "7d", now + 90 * 60_000)!;
+  const later = buildPoolRecovery(accounts, "7d", now + 60 * 60_000)!;
   assert.equal(later.remainingPercent, 30);
   assert.equal(later.overduePercent, 50);
-  assert.deepEqual(later.steps, [{ resetsAt: at(2), gainPercent: 20, remainingPercent: 50, accounts: 1 }]);
+  assert.deepEqual(later.steps, [{ resetsAt: at(2), gainPercent: 20, remainingPercent: null, contributions: [{ label: "b", gainPercent: 20 }] }]);
+});
+
+test("过时和时间未知的测量保留池权重，不承诺恢复时间或累计余量", () => {
+  const entries = [account("stale", 100, at(2)), account("unknown", 100, at(3)), account("fresh", 60, at(4))];
+  entries[0]!.updatedAt = at(-2);
+  entries[1]!.updatedAt = null;
+  const result = buildPoolRecovery(entries, "7d", now, at(0))!;
+  assert.equal(result.steps.length, 1);
+  assert.equal(result.steps[0]!.gainPercent, 20);
+  assert.equal(result.steps[0]!.remainingPercent, null);
+  assert.equal(result.unknownPercent, 200 / 3);
 });
