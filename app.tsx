@@ -149,15 +149,17 @@ function RecoverySchedule({ recovery, now }: { recovery: PoolRecovery; now: numb
 }
 
 function RecoverySegments({ recovery, mode, now }: { recovery: PoolRecovery; mode: DisplayMode; now: number }) {
-  const segments = [
-    ...(mode === "remaining" ? [{ key: "remaining", percent: recovery.remainingPercent, kind: "current", strength: 100, title: `当前剩余 ${recoveryNumber(recovery.remainingPercent)}%` }] : []),
-    { key: "overdue", percent: recovery.overduePercent, kind: "unresolved", strength: 40, title: `已到重置时间，待刷新 · ${recoveryNumber(recovery.overduePercent)} 个百分点` },
-    ...recovery.steps.map((step, index) => ({ key: step.resetsAt, percent: step.gainPercent, kind: "future",
-      strength: recoveryStrength(index, recovery.steps.length) * (mode === "remaining" ? 0.45 : 1),
-      title: `${compactReset(step.resetsAt, now)} · 预计恢复 ${recoveryNumber(step.gainPercent)} 个百分点${step.remainingPercent === null ? "" : ` · 预计剩余 ${recoveryNumber(step.remainingPercent)}%`} · ${recoveryDetail(step)}`,
-    })),
-    { key: "unknown", percent: recovery.unknownPercent, kind: "unresolved", strength: 40, title: `重置或测量时间待确认 · ${recoveryNumber(recovery.unknownPercent)} 个百分点，未计入定时预测` },
-  ];
+  const future = recovery.steps.map((step, index) => ({
+    key: step.resetsAt, percent: step.gainPercent, kind: "future",
+    strength: recoveryStrength(index, recovery.steps.length) * (mode === "remaining" ? 0.45 : 1),
+    title: `${compactReset(step.resetsAt, now)} · 预计恢复 ${recoveryNumber(step.gainPercent)} 个百分点${step.remainingPercent === null ? "" : ` · 预计剩余 ${recoveryNumber(step.remainingPercent)}%`} · ${recoveryDetail(step)}`,
+  }));
+  const overdue = { key: "overdue", percent: recovery.overduePercent, kind: "unresolved", strength: 40, title: `已到重置时间，待刷新 · ${recoveryNumber(recovery.overduePercent)} 个百分点` };
+  const unknown = { key: "unknown", percent: recovery.unknownPercent, kind: "unresolved", strength: 40, title: `重置或测量时间待确认 · ${recoveryNumber(recovery.unknownPercent)} 个百分点，未计入定时预测` };
+  const segments = mode === "used"
+    ? [unknown, overdue, ...future.reverse()]
+    : [{ key: "remaining", percent: recovery.remainingPercent, kind: "current", strength: 100, title: `当前剩余 ${recoveryNumber(recovery.remainingPercent)}%` },
+      overdue, ...future, unknown];
   return <>{segments.filter(segment => segment.percent > 0).map(segment => <span key={segment.key}
     className={`limits-recovery-segment limits-recovery-segment--${segment.kind}`} aria-hidden="true" title={segment.title}
     style={{ width: `${segment.percent}%`, "--recovery-strength": `${segment.strength}%` } as CSSProperties} />)}</>;
