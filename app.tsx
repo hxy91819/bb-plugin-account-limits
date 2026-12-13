@@ -735,7 +735,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
             <span className="limits-compact-service-name">{entry.tier ?? entry.service}</span>
             {count && <span className="limits-compact-count" title={count}>{entry.accountCount}</span>}
           </span>
-          {metrics.length > 1 || families ? <span className="limits-compact-service-metrics">
+          {metrics.length > 1 || families ? <span className="limits-compact-service-metrics" data-cursor={(!overview && entry.provider.id.includes("cursor")) || undefined}>
             {metrics.map(metric => <span key={metric.key} className="limits-compact-service-metric" data-tone={metric.tone}
               data-family={metric.family ?? undefined} title={metric.family ? `${metric.family} 周额度` : undefined}>
               {metric.family === "Gemini" ? <ProviderBrandIcon brand="gemini" />

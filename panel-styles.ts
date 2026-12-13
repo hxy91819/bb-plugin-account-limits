@@ -218,6 +218,14 @@ export const panelStyles = `
 .limits-compact .limits-compact-service-metric { display: flex; flex-direction: column; align-items: center; justify-content: space-between; min-width: 0; font-size: 10px; line-height: 13px; white-space: nowrap; }
 .limits-compact .limits-compact-service-metric strong { padding-bottom: 1px; font-size: 11px; line-height: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .limits-compact .limits-compact-service-metric[data-family] { flex-direction: row; gap: 2px; }
+.limits-compact .limits-compact-service-metrics[data-cursor] { container: cursor-budgets / inline-size; }
+@container cursor-budgets (min-width: 126px) {
+  .limits-compact .limits-compact-service-metric { flex-direction: row; gap: 2px; }
+  .limits-compact .limits-compact-service-metric > span { font-weight: 400; }
+}
+@container cursor-budgets (min-width: 144px) {
+  .limits-compact .limits-compact-service-metric strong { font-size: 13px; }
+}
 .limits-compact .limits-compact-service-metric img { width: 11px; height: 11px; object-fit: contain; flex: none; }
 .limits-compact .limits-compact-service-metric img + img { margin-left: -5px; }
 .limits-compact .limits-compact-service[aria-pressed=true] { color: var(--foreground); background: var(--background); border-color: var(--border); box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 4%, transparent); }
