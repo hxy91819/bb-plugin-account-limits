@@ -600,7 +600,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
         accountCount: allAccounts.length,
         rawMetrics,
         tier: type.label?.replace(/^Google AI /iu, "") ?? null,
-        service: provider.displayName.replace(" (SDK)", "").replace(/^Gemini · /u, ""),
+        service: provider.displayName.replace(/^Antigravity \(AGY\)$/u, "AGY").replace(" (SDK)", "").replace(/^Gemini · /u, ""),
         name: `${provider.displayName}${type.label ? ` · ${type.label.replace(/^Google AI /iu, "")}` : ""}`,
       };
     }))) ?? [], [snapshot, now]);
@@ -638,6 +638,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
     {entries.length > 0 && <div className="limits-compact-services" aria-label="额度服务">
       {entries.map(entry => {
         const metrics = entry.rawMetrics.map(metric => ({ ...metric,
+          family: metric.label === "Gem周" ? "Gemini" : metric.label === "C/G周" ? "Claude / GPT" : null,
           percent: metric.usedPercent === null ? null : formatQuotaPercent(mode === "used" ? metric.usedPercent : 100 - metric.usedPercent, 1),
           tone: metric.partial ? "unknown" : quotaTone(metric.usedPercent, metric.pace),
         }));
@@ -646,16 +647,33 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
           if (!metric.partial) return value;
           return `${value}${metric.percent === null ? "" : "*"} · ${metric.reportingAccounts}/${metric.totalAccounts}`;
         };
-        const summary = metrics.map(metric => `${metrics.length === 1 ? metric.fullLabel : metric.label}${metric.percent === null ? " —" : `${mode === "used" ? "已用" : "剩余"} ${metric.percent}%${metric.partial ? "*" : ""}`}`).join("，");
+        const summary = metrics.map(metric => `${metric.family ? `${metric.family} 周额度` : metrics.length === 1 ? metric.fullLabel : metric.label}${metric.percent === null ? " —" : `${mode === "used" ? "已用" : "剩余"} ${metric.percent}%${metric.partial ? "*" : ""}`}`).join("，");
         const detail = metrics.map(metric => {
           const advice = metric.pace ? weeklyPaceAdvice(metric.pace) : null;
           return `${metric.fullLabel}${advice ? ` · ${advice.label}${advice.prioritize ? `（${advice.reason}）` : ""}` : ""} · ${metric.detail}`;
         }).join("；");
         const overview = metrics.length > 2 || (metrics.length > 1 && metrics.some(metric => metric.partial));
+        const count = entry.accountCount > 1 && !metrics.some(metric => metric.partial) ? `${entry.accountCount} 个账号` : null;
+        const families = metrics.some(metric => metric.family);
         return <button type="button" key={entry.key} className="limits-compact-service" data-overview={overview || undefined} data-tone={metrics.length === 1 ? metrics[0]!.tone : "normal"} aria-pressed={entry.key === active?.key}
-          aria-label={entry.name}
-          title={`${entry.machine.displayName} · ${sourceNames[entry.machine.source ?? "cliproxy"]}${summary ? ` · ${summary}（池汇总，各项分别统计） · ${detail}` : ""}`}
-          onClick={() => setSelected(entry.key)}><span className="limits-compact-service-identity"><span className="limits-compact-service-heading"><ProviderMark id={entry.provider.id} name={entry.provider.displayName} /><span className="limits-compact-service-name">{entry.tier ?? entry.service}</span></span>{(entry.tier || (entry.accountCount > 1 && !metrics.some(metric => metric.partial))) && <span className="limits-compact-service-subtitle">{entry.tier ? entry.service : `${entry.accountCount} 个账号`}</span>}</span>{metrics.length > 1 ? <span className="limits-compact-service-metrics">{metrics.map(metric => <span key={metric.key} className="limits-compact-service-metric" data-tone={metric.tone}><span>{metric.label === "C/G周" ? "C/GPT" : metric.label}</span><strong className={metrics.length === 1 ? "limits-compact-service-value" : undefined}>{metricValue(metric)}</strong></span>)}</span> : <span className="limits-compact-service-value">{metrics[0] ? metricValue(metrics[0]) : "—"}</span>}</button>;
+          aria-label={entry.name} aria-description={[count, summary].filter(Boolean).join("，")}
+          title={`${entry.name} · ${entry.machine.displayName} · ${sourceNames[entry.machine.source ?? "cliproxy"]}${summary ? ` · ${summary}（池汇总，各项分别统计） · ${detail}` : ""}`}
+          onClick={() => setSelected(entry.key)}>
+          <span className="limits-compact-service-heading">
+            <ProviderMark id={entry.provider.id} name={entry.provider.displayName} />
+            <span className="limits-compact-service-name">{entry.tier ?? entry.service}</span>
+            {count && <span className="limits-compact-count" title={count}>{entry.accountCount}</span>}
+          </span>
+          {metrics.length > 1 || families ? <span className="limits-compact-service-metrics">
+            {metrics.map(metric => <span key={metric.key} className="limits-compact-service-metric" data-tone={metric.tone}
+              data-family={metric.family ?? undefined} title={metric.family ? `${metric.family} 周额度` : undefined}>
+              {metric.family === "Gemini" ? <ProviderBrandIcon brand="gemini" />
+                : metric.family ? <><ProviderBrandIcon brand="claude" /><ProviderBrandIcon brand="openai" /></>
+                : <span>{metric.label}</span>}
+              <strong className={metrics.length === 1 ? "limits-compact-service-value" : undefined}>{metricValue(metric)}</strong>
+            </span>)}
+          </span> : <span className="limits-compact-service-value">{metrics[0] ? metricValue(metrics[0]) : "—"}</span>}
+        </button>;
       })}
     </div>}
     <div className="limits-compact-body">

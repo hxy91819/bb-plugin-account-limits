@@ -882,6 +882,10 @@ test("Gemini generous pace is colored independently from Claude/GPT in compact c
   const metrics = card.querySelectorAll(".limits-compact-service-metric");
   assert.equal(metrics[0]!.getAttribute("data-tone"), "generous");
   assert.equal(metrics[1]!.getAttribute("data-tone"), "warning");
+  assert.equal(within(card).getByTitle("Gemini 周额度").textContent, "50%");
+  assert.equal(within(card).getByTitle("Claude / GPT 周额度").textContent, "20%");
+  assert.deepEqual([...card.querySelectorAll(".limits-compact-service-metric img")].map(icon => icon.getAttribute("data-provider-brand")), ["gemini", "claude", "openai"]);
+  assert.match(card.getAttribute("aria-description")!, /Gemini 周额度剩余 50%，Claude \/ GPT 周额度剩余 20%/u);
   assert.match(card.title, /Gem.*可多用/u);
   assert.match(card.title, /C\/G.*节约用/u);
   assert.ok(within(compact.container).getByRole("note", { name: /^周额度建议：快用临期额度/u }));
@@ -1214,7 +1218,7 @@ test("same-service Ultra and Pro accounts merge into one pool and one compact ca
   assert.equal(logo.getAttribute("draggable"), "false");
   assert.match(logo.getAttribute("src")!, /^data:image\/svg\+xml;base64,/u);
   assert.equal(card.querySelector(".limits-compact-service-name")!.textContent, "Gemini");
-  assert.equal(card.querySelector(".limits-compact-service-subtitle")!.textContent, "3 个账号");
+  assert.equal(within(card).getByTitle("3 个账号").textContent, "3");
   assert.match(card.title, /覆盖 3\/3/u);
   assert.doesNotMatch(card.title, /\*/u);
   await act(async () => { within(full.container).getByRole("button", { name: "已用（Used）" }).click(); });
@@ -1903,5 +1907,5 @@ test("an ok Claude account with cached email fallback plan stays merged in the s
   assert.equal(cards.length, 1);
   assert.equal(cards[0]!.getAttribute("aria-label"), "Claude");
   assert.equal(within(compact.container).queryByRole("button", { name: /未标套餐|套餐未识别/u }), null);
-  assert.ok(cards[0]!.textContent?.includes("4 个账号"));
+  assert.equal(within(compact.container).getByTitle("4 个账号").textContent, "4");
 });
