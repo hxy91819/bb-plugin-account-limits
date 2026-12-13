@@ -28,8 +28,6 @@ function toProvider(id: string, displayName: string, usage: UsageResponse[string
       };
     }) }
     : usage.status === "error" ? { status: "error", message: usage.message || "读取 BB 账户额度失败。" } : { status: usage.status };
-  // These built-in maintenance handlers fetch quota upstream on every request.
-  // The completion of a successful collection is a valid local observation time.
   const updatedAt = usage.status === "ok" && collectedAt !== null ? new Date(collectedAt).toISOString() : null;
   return { id, displayName, updatedAt,
     accounts: [{ key: id, ...(accountKey ? { accountKey } : {}), label, weight: 1, updatedAt, usage: normalized }],
@@ -97,9 +95,8 @@ export function createNativeProviderPanelReader(deps: NativeProviderPanelDepende
           try {
             const result = await deps.readUsage({ hostId: host.id, providerId: provider.id, refresh: input.force === true });
             const usage = result[provider.id];
-            // Verified BB native Codex/Claude handlers collect fresh upstream usage;
-            // third-party providers may return caches without an observation time.
-            const freshCollection = provider.pluginId === "provider-codex" || provider.pluginId === "provider-claude-code";
+            const freshCollection = provider.pluginId === "provider-codex" || provider.pluginId === "provider-claude-code"
+              || (provider.pluginId === "acp-extensions" && provider.id === "acp-agy");
             resolved[index] = usage
               ? retainNativeHistory(toProvider(provider.id, provider.displayName, usage, freshCollection ? (deps.now?.() ?? Date.now()) : null), prior)
               : null;
