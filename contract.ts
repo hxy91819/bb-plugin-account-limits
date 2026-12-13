@@ -46,6 +46,7 @@ const cliproxyAccountUsageSchema = z.object({
   weight: z.number().finite().positive(),
   updatedAt: z.string().datetime().nullable().optional(),
   usage: accountQuotaUsageSchema,
+  exclusionReason: z.enum(["login-expired", "no-subscription"]).optional(),
   lastKnown: z.object({
     updatedAt: z.string().datetime(),
     usage: accountQuotaUsageSchema.options[0],

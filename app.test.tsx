@@ -558,12 +558,12 @@ test("统一页面同时显示两种来源，共用池与账号切换，刷新 A
   const clipSection = () => within(slot.getByRole("region", { name: "本机 的账户额度" }));
   assert.ok(poolSection().getByRole("region", { name: "Pool A 的额度" }));
   assert.ok(poolSection().getByRole("region", { name: "Pool B 的额度" }));
-  assert.ok(poolSection().getByText("账号登录已过期。"));
+  assert.equal(poolSection().queryByText("账号登录已过期。"), null);
   assert.ok(clipSection().getByText("Cliproxy"));
   await act(async () => { setAccountDetails(slot, false); });
   assert.equal(poolSection().getAllByRole("progressbar")[0]!.getAttribute("aria-valuenow"), "60");
   assert.equal(clipSection().getByRole("progressbar").getAttribute("aria-valuenow"), "80");
-  assert.ok(poolSection().getByText(/3 个账号汇总/));
+  assert.ok(poolSection().getByText(/2 个账号汇总/));
   assert.equal(poolSection().queryByRole("region", { name: "Pool A 的额度" }), null);
   await act(async () => { slot.getByRole("button", { name: "已用（Used）" }).click(); });
   assert.equal(poolSection().getAllByRole("progressbar")[0]!.getAttribute("aria-valuenow"), "40");

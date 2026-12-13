@@ -28,7 +28,7 @@ export function quotaProviderRefreshInput(providerId: string, source: NonNullabl
 /** Filtering is presentation-only: failed records remain in the underlying snapshot. */
 export function visibleQuota(snapshot: AccountLimitsPanelSnapshot | null, hideFailures: boolean, hideFreeAccounts = false): AccountLimitsPanelSnapshot | null {
   if (!snapshot) return snapshot;
-  const preferred = groupNativeCodexProfiles(preferCodexPool(hideFreeAccounts ? withoutFreeAccounts(snapshot) : snapshot));
+  const preferred = groupNativeCodexProfiles(preferCodexPool(filterAccounts(snapshot, hideFreeAccounts)));
   if (!hideFailures) return preferred;
   return { machines: preferred.machines.flatMap(machine => {
     if (machine.status !== "connected") return [];
@@ -401,11 +401,19 @@ export function compactCodexPoolTypes(provider: AccountLimitsPanelSnapshot["mach
 }
 
 /** Presentation preference only; source accounts and public resources stay intact. */
-function withoutFreeAccounts(snapshot: AccountLimitsPanelSnapshot): AccountLimitsPanelSnapshot {
+function filterAccounts(snapshot: AccountLimitsPanelSnapshot, hideFreeAccounts: boolean): AccountLimitsPanelSnapshot {
+  if (!hideFreeAccounts && !snapshot.machines.some(machine => machine.source === "account-pool")) return snapshot;
   return { machines: snapshot.machines.flatMap(machine => {
     const providers = machine.providers.flatMap(provider => {
       const accounts = providerAccounts(provider);
-      const kept = accounts.filter(account => verifiedAccountPlan(account)?.toLowerCase() !== "free");
+      const kept = accounts.filter(account => {
+        if (provider.id === "account-pool:codex") {
+          const usage = account.usage;
+          if (usage.status === "expired" || usage.status === "unauthenticated") return false;
+          if (account.exclusionReason) return false;
+        }
+        return !hideFreeAccounts || verifiedAccountPlan(account)?.toLowerCase() !== "free";
+      });
       if (kept.length === accounts.length) return [provider];
       if (!kept.length) return [];
       const healthy = kept.filter(account => account.usage.status === "ok");

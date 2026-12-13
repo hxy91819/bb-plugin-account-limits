@@ -183,3 +183,31 @@ test("Account Pooler uses rolling concurrency so one slow resource does not bloc
   const snapshot = await pending;
   assert.deepEqual(snapshot.machines[0]!.providers[0]!.accounts.map(account => account.key), ["r1", "r2", "r3", "r4", "r5"]);
 });
+
+test("Codex excludes confirmed login and subscription failures but keeps transient failures in coverage", async () => {
+  const errors = ["OAuth refresh failed with HTTP 401.", "OAuth refresh failed with HTTP 400. invalid_grant.", "No active subscription", "OAuth refresh failed with HTTP 503.", "Timeout"];
+  let offline = false;
+  let recovered = false;
+  const read = createAccountPoolPanelReader({
+    listResources: async () => ({ resources: [resource("good"), ...errors.map((_, i) => resource(String(i)))] }),
+    listAccountStates: async () => {
+      if (offline) throw new Error("Unavailable");
+      return errors.map((error, i) => ({ id: String(i), error }));
+    },
+    getResource: async id => id === "good" || recovered ? measurement(100) : {
+      observedAt, accountKey: null, usage: { status: "error", plan: null, planLabel: "Pro", accountEmail: null, message: "Usage unavailable" },
+    },
+  });
+  const raw = await read({});
+  for (const hide of [true, false]) {
+    const provider = visibleQuota(raw, hide)!.machines[0]!.providers[0]!;
+    assert.deepEqual(provider.accounts.map(a => a.key), ["good", "3", "4"]);
+    assert.equal(provider.usage.status === "ok" && provider.usage.planLabel, "1/3 accounts");
+  }
+  assert.equal(raw.machines[0]!.providers[0]!.accounts.length, 6);
+  offline = true;
+  assert.equal(visibleQuota(await read({}), true)!.machines[0]!.providers[0]!.accounts.length, 6);
+  offline = false;
+  recovered = true;
+  assert.equal(visibleQuota(await read({}), true)!.machines[0]!.providers[0]!.accounts.length, 6);
+});

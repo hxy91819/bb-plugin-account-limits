@@ -54,13 +54,13 @@ function panelProvider(id: string, accounts: QuotaAccount[]): PanelProvider {
 }
 
 export interface AccountPoolPanelDependencies {
+  listAccountStates?(): Promise<{ id: string; error: string | null }[]>;
   listResources(): Promise<UsageResourceList>;
   getResource(resourceId: string, refresh: boolean): Promise<UsageMeasurement>;
 }
 
 const ACCOUNT_POOL_CONCURRENCY = 4;
 
-/** Only consumes public provider-usage.v1 RPCs. Account Pooler owns its cache and credentials. */
 export function createAccountPoolPanelReader(deps: AccountPoolPanelDependencies) {
   const previous = new Map<string, QuotaAccount>();
   let lastMachine: PanelMachine | null = null;
@@ -107,6 +107,21 @@ export function createAccountPoolPanelReader(deps: AccountPoolPanelDependencies)
         previous.set(resource.id, account);
         entries[index] = { provider: resource.providerId, account };
       });
+      const failed = entries.filter(entry => entry.provider === "codex" && entry.account.usage.status === "error");
+      if (failed.length) {
+        const states = await deps.listAccountStates?.().catch(() => []) ?? [];
+        const errors = new Map(states.map(state => [state.id, state.error]));
+        for (const entry of failed) {
+          const { account } = entry;
+          if (account.usage.status !== "error") continue;
+          const error = errors.get(account.key) ?? account.usage.message;
+          if (/^OAuth refresh failed with HTTP (?:401\.|400\. (?:invalid_grant|refresh_token_expired|refresh_token_reused|refresh_token_invalidated)\b)/u.test(error)) {
+            entry.account = { ...account, exclusionReason: "login-expired" };
+          } else if (/^(?:no active subscription|no valid subscription|subscription expired)\.?$/iu.test(error)) {
+            entry.account = { ...account, exclusionReason: "no-subscription" };
+          }
+        }
+      }
       const groups = new Map<string, QuotaAccount[]>();
       for (const entry of entries) {
         const group = groups.get(entry.provider) ?? [];

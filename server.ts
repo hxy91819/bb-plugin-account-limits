@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createNativeProviderPanelReader } from "./native-provider-panel.js";
 import { createQuotaReader } from "./sources.js";
 import { createInFlightCoalescer } from "./concurrency.js";
@@ -278,6 +279,11 @@ export default function accountLimitsPlugin(bb: BbPluginApi) {
     now: () => Date.now(),
   });
   const readAccountPool = createAccountPoolPanelReader({
+    listAccountStates: () => bb.sdk.plugins.callRpc({
+      pluginId: "account-pool", method: "account.list", input: null,
+      outputSchema: z.array(z.object({ id: z.string(), error: z.string().nullable() })),
+      signal: AbortSignal.timeout(3_000),
+    }),
     listResources: () => bb.sdk.plugins.callRpc({
       pluginId: "account-pool", method: usageListMethod, input: {},
       outputSchema: usageSourceRpcContract[usageListMethod].output,
