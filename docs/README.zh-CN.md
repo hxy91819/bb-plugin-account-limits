@@ -29,7 +29,7 @@ bb plugin install 'git:https://github.com/hxy91819/bb-plugin-account-limits.git@
 
 CLI Proxy 的 Claude 同时读取官方套餐资料和额度（宿主机内存缓存已核实套餐 6 小时以减少上游请求），将已核实的 Pro、Max 5x、Ultra（含原 Max 20x）与报告倍率的 Team 账号按周容量比例合并为一个全模型周额度汇总（Pro ×1、Max ×5、Ultra ×10，Team 倍率显式标为估算）；未知套餐、Enterprise 和缺总周账号仍单独保留，5h 短期限制和模型上限在账号明细中各自展示。套餐查询失败时保留已有额度，归入“套餐未识别”；已核实的套餐同样用于缓存额度。上游已禁用的凭据不进入发现列表或池容量，插件不改变其禁用状态。账号记录和 Team 席位数不等于独立订阅数。Antigravity 提供的 Claude/GPT 额度保留在自己的来源和模型组内。
 
-Claude 总周额度下的「Fable 周剩余」始终显示可用周额度估算，100% 表示全池的 Fable 周额度都可用。[Claude 官方说明](https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan)规定，符合条件的套餐最多可用一半总周额度运行 Fable。逐账号取 Fable 专属剩余百分比和总周剩余百分比两倍中的较小值，再按周容量加权。估算不含额外付费额度和 5h 短期限额。缺少任一窗口或数据过期时，只统计有效账号并用星号标记覆盖范围。没有可用数据时不显示估算。命令 `bb account-limits` 和 SDK 的 `readAccountLimits` 在服务的 `fableWeekly` 字段中返回同一估算。
+Claude 总周额度下的 Fable 进度条跟随「已用／剩余」切换。已用包含其他模型消耗总周额度后无法再用于 Fable 的部分。[Claude 官方说明](https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan)规定，符合条件的套餐最多可用一半总周额度运行 Fable。逐账号取 Fable 专属剩余百分比和总周剩余百分比两倍中的较小值，再按周容量加权。估算不含额外付费额度和 5h 短期限额。缺少任一窗口或数据过期时，只统计有效账号并用星号标记覆盖范围。没有可用数据时不显示估算。覆盖完整时，括号标出下次预计恢复的时间和增量。24 小时内有多批且时间都已知时合并显示。预测假设没有新增消耗，按两项上限重置后实际可用量的变化计算。命令 `bb account-limits` 和 SDK 的 `readAccountLimits` 在服务的 `fableWeekly` 字段中返回同一估算，恢复批次见 `fableWeekly.recovery.steps`。
 
 Account Pooler 的 Codex 账号明确登录失效或无有效订阅时，面板和提醒会排除该账号。超时、限流等临时失败仍计入账号总数，星号和覆盖比例表示只有部分账号返回了额度。恢复后自动计入。Free 账号仍按原设置显示。
 

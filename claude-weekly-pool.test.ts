@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { QuotaAccount } from "./contract.js";
-import { aggregateCliproxyPool, estimateFableWeek, groupAccountPools, groupProviderAccountTypes } from "./pool.js";
-import { buildPoolRecovery } from "./pool-recovery.js";
+import { aggregateCliproxyPool, groupAccountPools, groupProviderAccountTypes } from "./pool.js";
+import { buildPoolRecovery, estimateFableWeek } from "./pool-recovery.js";
 import { buildWeeklyPace } from "./weekly-pace.js";
 
 const now = Date.parse("2026-11-01T00:00:00Z");
@@ -101,4 +101,32 @@ test("Fable omits stale, overdue, unnamed and missing windows and marks incomple
   assert.equal(Date.parse(result.validUntil), now + 60_000);
   assert.equal(estimateFableWeek(entries, null, now + 60_000), undefined);
   assert.equal(estimateFableWeek([{ ...fresh, updatedAt: new Date(now - 3_700_000).toISOString() }], null, now), undefined);
+});
+
+test("Fable projects only unlocked capacity at each reset and groups simultaneous gains by account weight", () => {
+  const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  const pair = (key: string, total: number, fable: number, totalReset: string | null, fableReset: string | null, weight = 1): QuotaAccount => ({
+    ...account(key, "Ultra", total), weight, usage: { status: "ok", planLabel: "Ultra", windows: [
+      { label: "Weekly limit", usedPercent: total, resetsAt: totalReset },
+      { label: "Weekly Fable limit", usedPercent: fable, resetsAt: fableReset },
+    ] },
+  });
+  const result = estimateFableWeek([
+    pair("shared first", 90, 40, at(1), at(3), 2),
+    pair("model first", 70, 90, at(3), at(1)),
+    pair("both blocked", 100, 100, at(1), at(2)),
+  ], null, now)!;
+  assert.equal(result.remainingPercent, 12.5);
+  assert.deepEqual(result.recovery?.steps.map(step => [step.resetsAt, step.gainPercent, step.remainingPercent]), [
+    [at(1), 32.5, 45], [at(2), 25, 70], [at(3), 30, 100],
+  ]);
+  const simultaneous = estimateFableWeek([pair("same", 100, 50, at(1), new Date(now + 3_600_001).toISOString())], null, now)!;
+  assert.deepEqual(simultaneous.recovery?.steps.map(step => step.gainPercent), [100]);
+  const unknown = estimateFableWeek([pair("unknown", 90, 30, at(1), null)], null, now)!;
+  assert.equal(unknown.recovery?.unknownPercent, 30);
+  assert.equal(unknown.recovery?.steps[0]?.gainPercent, 50);
+  assert.equal(unknown.recovery?.steps[0]?.remainingPercent, null);
+  assert.equal(estimateFableWeek([pair("beyond week", 100, 100, at(8 * 24), at(1))], null, now)?.recovery, undefined);
+  const partial = estimateFableWeek([pair("known", 100, 10, at(1), at(2)), account("missing", "Ultra", 10)], null, now)!;
+  assert.equal(partial.recovery, undefined);
 });

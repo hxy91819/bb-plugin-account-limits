@@ -36,6 +36,8 @@ test("Claude full and compact views share one estimated weekly pool and keep acc
   installTestPluginRuntime(); resetLegacyPreferences();
   dom.window.localStorage.setItem("account-limits.view", "pool");
   const app = await loadPluginApp(() => import("./app.js"));
+  const observed = Date.now();
+  const reset = (i: number) => new Date(observed + (i === 4 ? 3 : 48) * 3_600_000).toISOString();
   const plans = ["Pro", "Max 5x", "Ultra", "Ultra", "Ultra", "Ultra", "Team 5x · team_tier_1", "Team 5x · team_tier_2"];
   const usage = [100, 40, 20, 80, 100, 100, 50, 30];
   const snapshot: AccountLimitsPanelSnapshot = { machines: [{ id: "fictional-proxy", source: "cliproxy", displayName: "Proxy", status: "connected", error: null,
@@ -43,8 +45,8 @@ test("Claude full and compact views share one estimated weekly pool and keep acc
       accounts: plans.map((planLabel, i) => ({ key: `account-${i}`, label: `Fictional account ${i}`, weight: 1,
         usage: { status: "ok", planLabel, windows: [
           { label: "5-hour limit", usedPercent: 100, resetsAt: null },
-          { label: "Weekly limit", usedPercent: usage[i]!, resetsAt: null },
-          { label: "Weekly Fable limit", usedPercent: 90, resetsAt: null },
+          { label: "Weekly limit", usedPercent: usage[i]!, resetsAt: reset(i) },
+          { label: "Weekly Fable limit", usedPercent: 90, resetsAt: reset(i) },
         ] } })),
     }],
   }] };
@@ -64,12 +66,25 @@ test("Claude full and compact views share one estimated weekly pool and keep acc
   const card = await compact.findByRole("button", { name: "Claude" });
   assert.equal(compact.container.querySelectorAll(".limits-compact-service").length, 1);
   assert.equal(card.querySelector(".limits-compact-service-value")?.textContent, "33.9%");
-  for (const view of [full, compact]) {
-    const fable = within(view.container).getByRole("progressbar", { name: "Fable 周剩余" });
-    assert.equal(fable.getAttribute("aria-valuetext"), "约 6.4%，覆盖 7/7");
-  }
+  const checkFable = (label: string, value: string, start: string) => {
+    for (const view of [full, compact]) {
+      const root = within(view.container);
+      const fable = root.getByRole("progressbar", { name: label });
+      assert.equal(fable.getAttribute("aria-valuetext"), `约 ${value}%，覆盖 7/7`);
+      assert.equal(Number(fable.getAttribute("aria-valuenow")).toFixed(1), value);
+      assert.ok(root.getByText(`≈${value}%`));
+      const schedule = root.getByRole("group", { name: "预计恢复 Fable 周额度" });
+      assert.match(schedule.textContent!, /后 \+18\.2%$/u);
+      const brace = schedule.querySelector("svg")!;
+      assert.equal(parseFloat(brace.style.width).toFixed(1), "18.2");
+      assert.equal(parseFloat(brace.style.marginLeft).toFixed(1), start);
+    }
+  };
+  checkFable("Fable 周剩余", "6.4", "6.4");
   await act(async () => { within(compact.container).getByRole("button", { name: "小窗：已用" }).click(); });
-  assert.equal(within(compact.container).getByRole("progressbar", { name: "Fable 周剩余" }).getAttribute("aria-valuetext"), "约 6.4%，覆盖 7/7");
+  checkFable("Fable 周已用", "93.6", "75.5");
+  await act(async () => { within(full.container).getByRole("button", { name: "剩余" }).click(); });
+  checkFable("Fable 周剩余", "6.4", "6.4");
   assert.ok(within(compact.container).getByRole("heading", { name: /含估算/u }).title.match(/Team 按账号报告倍率 ×5 估算/u));
   await act(async () => { setAccountDetails(compact, true); });
   assert.equal(compact.container.querySelectorAll(".limits-compact-account").length, 8);

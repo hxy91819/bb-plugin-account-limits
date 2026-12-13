@@ -1,4 +1,5 @@
-import { estimateFableWeek, isClaudeProvider } from "./pool.js";
+import { estimateFableWeek } from "./pool-recovery.js";
+import { isClaudeProvider } from "./pool.js";
 import { groupNativeCodexProfiles } from "./codex-profile-pool.js";
 import { createInFlightCoalescer } from "./concurrency.js";
 import { accountLimitsPanelSnapshotSchema, type AccountLimitsPanelSnapshot, type AccountLimitsReadInput, type QuotaSourceId } from "./contract.js";

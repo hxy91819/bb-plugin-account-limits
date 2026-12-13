@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { definePluginApp, experimental_Icon as BbIcon, experimental_usePluginId, useBbNavigate, useSdk, useSettings } from "@get-bb/plugin-sdk/app";
-import type { AccountLimitsPanelSnapshot, FableWeekly, QuotaAccount, ProviderSnapshot, QuotaSourceId } from "./contract.js";
+import type { AccountLimitsPanelSnapshot, FableWeekly, PoolRecoveryStep, QuotaAccount, ProviderSnapshot, QuotaSourceId } from "./contract.js";
 import { aggregateCliproxyPool, groupAccountPools, isClaudeProvider, isFableWeek, normalizeCliproxyWindow, orderQuotaWindows, verifiedAccountPlan, type PoolWindow } from "./pool.js";
 import { AntigravityIcon, GrokIcon, ProviderBrandIcon, providerBrand } from "./provider-icons.js";
 import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, quotaProviderRefreshInput, compactServiceSummaries, compactServiceTypes, isCodexQuotaProvider, orderAccountsByReset, quotaTone, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
 import { useQuotaData, useQuotaPreference, useQuotaChoicePreference } from "./quota-ui.js";
 import { panelStyles } from "./panel-styles.js";
-import { buildPoolRecovery, type PoolRecovery, type PoolRecoveryStep } from "./pool-recovery.js";
+import { buildPoolRecovery, type PoolRecovery } from "./pool-recovery.js";
 import { buildWeeklyPace, isWeeklyBudget, type WeeklyPace } from "./weekly-pace.js";
 import { buildNextWeeklyReset, type NextWeeklyReset, type ResetAccount } from "./pool-reset.js";
 
@@ -123,7 +123,7 @@ function recoveryDetail(step: PoolRecoveryStep) {
   return step.contributions.map(item => `${item.label} +${recoveryNumber(item.gainPercent)} 个百分点`).join("、");
 }
 
-function RecoveryBrace({ recovery, mode, now }: { recovery: PoolRecovery; mode: DisplayMode; now: number }) {
+function RecoveryBrace({ recovery, mode, now, label = "预计恢复周额度" }: { recovery: PoolRecovery; mode: DisplayMode; now: number; label?: string }) {
   const first = recovery.steps[0];
   if (!first) return null;
   const upcoming = recovery.steps.filter(step => Date.parse(step.resetsAt) <= now + 86_400_000);
@@ -132,7 +132,7 @@ function RecoveryBrace({ recovery, mode, now }: { recovery: PoolRecovery; mode: 
   const start = mode === "used" ? Math.max(0, recovery.usedPercent - gain) : recovery.remainingPercent + recovery.overduePercent;
   const time = grouped ? "24h 内" : compactReset(first.resetsAt, now).replace(/^还剩 /u, "").replace(/ 0 分钟重置$/u, "重置").replace(/重置$/u, "后").replaceAll(" ", "");
   const detail = recovery.steps.map(step => `${new Date(step.resetsAt).toLocaleString()} · ${recoveryDetail(step)}`).join("\n");
-  return <div className="limits-forecast" role="group" aria-label="预计恢复周额度" aria-description={detail} title={detail}>
+  return <div className="limits-forecast" role="group" aria-label={label} aria-description={detail} title={detail}>
     <svg aria-hidden="true" viewBox="0 0 100 10" preserveAspectRatio="none" style={{ marginLeft: `${start}%`, width: `${gain}%` }}>
       <path d="M0 0 Q0 4 7 4 H43 Q50 4 50 10 Q50 4 57 4 H93 Q100 4 100 0" fill="none" stroke="currentColor" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
     </svg>
@@ -332,23 +332,28 @@ function poolWindowDetail(window: PoolWindow, totalAccounts: number, failedAccou
     window.exhausted > 0 ? `${window.accounts < totalAccounts ? "已获取账号中" : "全池 "}${window.exhausted} 账号已耗尽` : ""].filter(Boolean).join(" · ");
 }
 
-function FableMeter({ estimate, now }: { estimate: FableWeekly; now: number }) {
+function FableMeter({ estimate, now, mode }: { estimate: FableWeekly; now: number; mode: DisplayMode }) {
   const { remainingPercent, reportingAccounts, totalAccounts, accountsWithRemaining } = estimate;
   const partial = reportingAccounts < totalAccounts;
-  const percent = formatQuotaPercent(remainingPercent, 1);
-  const detail = `每个账号取 Fable 专属剩余百分比与总周剩余百分比的两倍中较小的一项，再按容量加权。覆盖 ${reportingAccounts}/${totalAccounts}，其中 ${accountsWithRemaining} 个账号有余量。未计入 5h 限制或额外付费额度。`;
-  if (Date.parse(estimate.validUntil) <= now) return <p className="limits-reset">Fable 周余量待刷新</p>;
-  return <div className="limits-meter limits-fable" data-tone={partial ? "unknown" : quotaTone(100 - remainingPercent)} title={detail}>
+  const usedPercent = 100 - remainingPercent;
+  const percent = mode === "used" ? usedPercent : remainingPercent;
+  const formatted = formatQuotaPercent(percent, 1);
+  const label = mode === "used" ? "Fable 周已用" : "Fable 周剩余";
+  const recovery = estimate.recovery && { ...estimate.recovery, usedPercent, remainingPercent, overduePercent: 0 };
+  const detail = `已用包含其他模型消耗总周额度后无法再用于 Fable 的部分。覆盖 ${reportingAccounts}/${totalAccounts}，其中 ${accountsWithRemaining} 个账号有余量。未计入 5h 限制或额外付费额度。`;
+  if (Date.parse(estimate.validUntil) <= now) return <p className="limits-reset">Fable 周额度待刷新</p>;
+  return <div className="limits-meter limits-fable" data-tone={partial ? "unknown" : quotaTone(usedPercent)} title={detail}>
     <div className="limits-meter-heading">
-      <span className="limits-meter-title">Fable 周剩余
+      <span className="limits-meter-title">{label}
         {partial && <span className="limits-pool-count">覆盖 {reportingAccounts}/{totalAccounts}</span>}
       </span>
-      <span className="limits-meter-number">≈{percent}%{partial && "*"}</span>
+      <span className="limits-meter-number">≈{formatted}%{partial && "*"}</span>
     </div>
-    <div className="limits-meter-track" role="progressbar" aria-label="Fable 周剩余" aria-valuemin={0} aria-valuemax={100}
-      aria-valuenow={remainingPercent} aria-valuetext={`约 ${percent}%，覆盖 ${reportingAccounts}/${totalAccounts}`} aria-description={detail}>
-      <div className="limits-meter-fill" style={{ width: `${remainingPercent}%` }} />
+    <div className={`limits-meter-track${recovery ? " limits-meter-track--recovery" : ""}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100}
+      aria-valuenow={percent} aria-valuetext={`约 ${formatted}%，覆盖 ${reportingAccounts}/${totalAccounts}`} aria-description={detail}>
+      {recovery ? <RecoverySegments recovery={recovery} mode={mode} now={now} /> : <div className="limits-meter-fill" style={{ width: `${percent}%` }} />}
     </div>
+    {recovery && <RecoveryBrace recovery={recovery} mode={mode} now={now} label="预计恢复 Fable 周额度" />}
   </div>;
 }
 
@@ -405,7 +410,7 @@ function PoolGroupUsage({ providerId, fableWeekly, accounts, providerUsage, upda
   const windows = fableWeekly ? computed.windows.filter(window => !isFableWeek(window.label)) : computed.windows;
   return <>
     <QuotaWindows providerId={providerId} windows={windows} now={now} mode={mode} />
-    {fableWeekly && <FableMeter estimate={fableWeekly} now={now} />}
+    {fableWeekly && <FableMeter estimate={fableWeekly} now={now} mode={mode} />}
   </>;
 }
 

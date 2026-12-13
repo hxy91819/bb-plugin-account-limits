@@ -74,7 +74,20 @@ export const accountLimitsHostContract = defineRpcContract({
   },
 });
 
+const recoveryStepSchema = z.object({
+  resetsAt: z.string().datetime(),
+  gainPercent: z.number().positive().max(100),
+  remainingPercent: z.number().min(0).max(100).nullable(),
+  contributions: z.array(z.object({ label: z.string().min(1), gainPercent: z.number().positive().max(100) }).strict()).min(1),
+}).strict();
+
+export type PoolRecoveryStep = z.infer<typeof recoveryStepSchema>;
+
 const fableWeeklySchema = z.object({
+  recovery: z.object({
+    steps: z.array(recoveryStepSchema).min(1),
+    unknownPercent: z.number().min(0).max(100),
+  }).strict().optional(),
   remainingPercent: z.number().min(0).max(100),
   accountsWithRemaining: z.number().int().nonnegative(),
   reportingAccounts: z.number().int().positive(),

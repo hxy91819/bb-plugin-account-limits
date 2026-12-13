@@ -1,4 +1,4 @@
-import type { QuotaAccount, FableWeekly } from "./contract.js";
+import type { QuotaAccount } from "./contract.js";
 
 /**
  * 池级聚合：同一供应商的账号合并为一个资源池；官方 Claude 周汇总带显式容量权重策略。
@@ -100,7 +100,7 @@ export function verifiedAccountPlan(account: QuotaAccount): string | null {
 }
 
 /** Weekly ratios only. Team's reported multiplier is an explicitly estimated ratio. */
-function claudeWeeklyCapacity(account: QuotaAccount): { weight: number; estimated: boolean } | null {
+export function claudeWeeklyCapacity(account: QuotaAccount): { weight: number; estimated: boolean } | null {
   const rawPlan = verifiedAccountPlan(account);
   const plan = rawPlan?.toLowerCase();
   if (!plan) return null;
@@ -116,41 +116,6 @@ export function isClaudeProvider(id: string): boolean {
 
 export function isFableWeek(label: string): boolean {
   return /^(?:weekly (?:· )?fable(?: limit)?|fable(?: 7d)?)$/iu.test(label);
-}
-
-export function estimateFableWeek(accounts: readonly QuotaAccount[], fallbackUpdatedAt: string | null, now: number): FableWeekly | undefined {
-  let totalAccounts = 0;
-  let reportingAccounts = 0;
-  let accountsWithRemaining = 0;
-  let capacity = 0;
-  let remaining = 0;
-  let validUntil = Infinity;
-  for (const account of accounts) {
-    const plan = verifiedAccountPlan(account)?.toLowerCase();
-    if (plan && (/^(?:pro|free)\b/u.test(plan) || /\bstandard\b/u.test(plan))) continue;
-    totalAccounts++;
-    const { usage } = account;
-    if (usage.status !== "ok" || usage.planLabel?.endsWith(" (cached)")) continue;
-    const weekly = usage.windows.find(window => normalizeCliproxyWindow(window.label).id === "7d");
-    const fable = usage.windows.find(window => isFableWeek(window.label));
-    if (!weekly || !fable) continue;
-    const timestamp = account.updatedAt === undefined ? fallbackUpdatedAt : account.updatedAt;
-    if (!timestamp) continue;
-    const observed = Date.parse(timestamp);
-    const expires = Math.min(observed + 3_600_000, weekly.resetsAt ? Date.parse(weekly.resetsAt) : Infinity,
-      fable.resetsAt ? Date.parse(fable.resetsAt) : Infinity);
-    if (!Number.isFinite(expires) || expires <= now || observed > now + 300_000) continue;
-    const weight = account.weight * (claudeWeeklyCapacity(account)?.weight ?? 1);
-    const available = Math.min(100 - fable.usedPercent, 2 * (100 - weekly.usedPercent));
-    capacity += weight;
-    remaining += weight * available;
-    reportingAccounts++;
-    if (available > 0) accountsWithRemaining++;
-    validUntil = Math.min(validUntil, expires);
-  }
-  if (!reportingAccounts) return undefined;
-  return { remainingPercent: Math.min(100, remaining / capacity), accountsWithRemaining,
-    reportingAccounts, totalAccounts, validUntil: new Date(validUntil).toISOString() };
 }
 
 const CLAUDE_WEEKLY_POOL = "claude-weighted-weekly";
