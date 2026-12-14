@@ -232,7 +232,11 @@ export const panelStyles = `
 .limits-compact .limits-compact-service[data-tone=generous] .limits-compact-service-value, .limits-compact .limits-compact-service-metric[data-tone=generous] strong { color: var(--limits-success-text); }
 .limits-compact .limits-compact-service[data-tone=warning] .limits-compact-service-value, .limits-compact .limits-compact-service-metric[data-tone=warning] strong { color: var(--warning-text); }
 .limits-compact .limits-compact-service[data-tone=critical] .limits-compact-service-value, .limits-compact .limits-compact-service-metric[data-tone=critical] strong { color: var(--limits-danger-text); }
-.limits-compact .limits-compact-body { min-width: 0; padding: 0 12px 12px; }
+.limits-panel.limits-compact[data-multiple] { display: flex; flex-direction: column; flex: none; max-height: 50svh; }
+.limits-compact[data-multiple] > :not(.limits-compact-body) { flex: none; }
+.limits-compact .limits-compact-body { display: grid; grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; padding: 0 12px; }
+.limits-compact .limits-compact-pane { grid-area: 1 / 1; min-width: 0; min-height: 0; padding-bottom: 12px; }
+.limits-compact .limits-compact-pane[aria-hidden=true] { visibility: hidden; overflow: clip; }
 .limits-compact .limits-compact-context { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 10px; font-size: 10px; color: var(--muted-foreground); }
 .limits-compact .limits-compact-context > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .limits-compact .limits-compact-account + .limits-compact-account { margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--limits-line); }

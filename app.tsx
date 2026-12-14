@@ -682,14 +682,28 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
       };
     }))).sort((a, b) => compactPriority(a.provider) - compactPriority(b.provider)) ?? [], [snapshot, now]);
   const active = entries.find(entry => entry.key === selected) ?? entries.find(entry => providerAccounts(entry.provider).some(account => account.usage.status === "ok")) ?? entries[0];
-  const activeOrderedAccounts = useMemo(() => {
-    if (view !== "accounts" || !active) return [];
-    const accounts = active.provider.accounts;
-    return accounts.length > 0
-      ? orderAccountsByReset(accounts.filter(account => !hideFailures || account.usage.status === "ok" || Boolean(account.lastKnown)), now)
+  const sourceErrors = !hideFailures && snapshot?.machines.filter(machine => machine.providers.length === 0 && machine.error).map(machine => <p key={`${machine.source}:${machine.id}`} className="limits-alert">{machine.displayName}：{machine.error}</p>);
+  const panes = useMemo(() => entries.map(entry => {
+    const orderedAccounts = view === "accounts"
+      ? orderAccountsByReset(entry.provider.accounts.filter(account => !hideFailures || account.usage.status === "ok" || Boolean(account.lastKnown)), now)
       : [];
-  }, [view, active, hideFailures, now]);
-  return <section ref={panelRef} className="limits-panel limits-compact" aria-label="账户额度精简版">
+    return {
+      key: entry.key,
+      content: <>
+        {entry.machine.error && <p role="alert" className="limits-alert">{entry.machine.error}</p>}
+        {entry.machine.status === "disconnected" ? <p className="limits-empty">此机器未连接，无法读取额度。</p> : <>
+          <div className="limits-compact-context"><span title={`${sourceNames[entry.machine.source ?? "cliproxy"]} · ${entry.machine.displayName}`}>{sourceNames[entry.machine.source ?? "cliproxy"]}</span></div>
+          <PoolUsage view={view} showFailures={!hideFailures && view === "pool"} provider={entry.provider} now={now} mode={mode} />
+          {view === "accounts" && <section className="limits-account-details" aria-label="账号详情"><h3>账号详情</h3>{entry.provider.accounts.length ? orderedAccounts.map(account => <section key={account.key} className="limits-compact-account" aria-label={`${account.label} 的额度`}>
+            <div className="limits-compact-identity"><h3 title={account.label}>{account.label}</h3>{account.usage.status === "ok" && account.usage.planLabel && <span title={account.usage.planLabel}>{account.usage.planLabel}</span>}</div>
+            {account.usage.status === "ok" ? account.usage.windows.length ? <QuotaWindows providerId={entry.provider.id} windows={accountWindows(account, now, entry.provider.updatedAt).map(window => ({ ...window, displayLabel: shortWindowLabel(window.label) === "周" ? "周额度" : undefined }))} now={now} mode={mode} /> : <p className="limits-message">未报告额度窗口。</p>
+              : <Usage providerId={entry.provider.id} usage={account.usage} now={now} mode={mode} />}
+          </section>) : <AccountUsage provider={entry.provider} now={now} mode={mode} hideFailures={hideFailures} />}</section>}
+        </>}
+      </>,
+    };
+  }), [entries, view, hideFailures, now, mode]);
+  return <section ref={panelRef} className="limits-panel limits-compact" data-multiple={entries.length > 1 || undefined} aria-label="账户额度精简版">
     <header className="limits-compact-head">
       <span className="limits-compact-brand"><QuotaMark /><strong>账户额度</strong></span>
       <button type="button" className="limits-compact-action" aria-label="刷新精简额度" title="刷新额度" disabled={loading} onClick={() => void refresh({ force: true })}><PanelIcon name="refresh" spinning={loading} /></button>
@@ -751,19 +765,11 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
       })}
     </div>}
     <div className="limits-compact-body">
-      {active ? <>
-        {active.machine.error && <p role="alert" className="limits-alert">{active.machine.error}</p>}
-        {active.machine.status === "disconnected" ? <p className="limits-empty">此机器未连接，无法读取额度。</p> : <>
-          <div className="limits-compact-context"><span title={`${sourceNames[active.machine.source ?? "cliproxy"]} · ${active.machine.displayName}`}>{sourceNames[active.machine.source ?? "cliproxy"]}</span></div>
-          <PoolUsage view={view} showFailures={!hideFailures && view === "pool"} provider={active.provider} now={now} mode={mode} />
-          {view === "accounts" && <section className="limits-account-details" aria-label="账号详情"><h3>账号详情</h3>{active.provider.accounts.length ? activeOrderedAccounts.map(account => <section key={account.key} className="limits-compact-account" aria-label={`${account.label} 的额度`}>
-            <div className="limits-compact-identity"><h3 title={account.label}>{account.label}</h3>{account.usage.status === "ok" && account.usage.planLabel && <span title={account.usage.planLabel}>{account.usage.planLabel}</span>}</div>
-            {account.usage.status === "ok" ? account.usage.windows.length ? <QuotaWindows providerId={active.provider.id} windows={accountWindows(account, now, active.provider.updatedAt).map(window => ({ ...window, displayLabel: shortWindowLabel(window.label) === "周" ? "周额度" : undefined }))} now={now} mode={mode} /> : <p className="limits-message">未报告额度窗口。</p>
-              : <Usage providerId={active.provider.id} usage={account.usage} now={now} mode={mode} />}
-          </section>) : <AccountUsage provider={active.provider} now={now} mode={mode} hideFailures={hideFailures} />}</section>}
-        </>}
-      </> : <p className="limits-empty">{loading ? "正在读取额度…" : rawSnapshot?.machines.length ? "暂无可显示的额度，可关闭隐藏失败查看详情。" : "暂无已接入的额度来源。"}</p>}
-      {!hideFailures && snapshot?.machines.filter(machine => machine.providers.length === 0 && machine.error).map(machine => <p key={`${machine.source}:${machine.id}`} className="limits-alert">{machine.displayName}：{machine.error}</p>)}
+      {panes.map(pane => <div key={pane.key} className="limits-compact-pane" aria-hidden={pane.key !== active?.key}>
+        {pane.content}
+        {sourceErrors}
+      </div>)}
+      {!active && <div className="limits-compact-pane"><p className="limits-empty">{loading ? "正在读取额度…" : rawSnapshot?.machines.length ? "暂无可显示的额度，可关闭隐藏失败查看详情。" : "暂无已接入的额度来源。"}</p>{sourceErrors}</div>}
     </div>
   </section>;
 }

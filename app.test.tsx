@@ -2102,3 +2102,56 @@ test("pool tracks distinguish current quota, forecast and empty space across the
     assert.deepEqual(result, rows.map(() => ({ aligned: true, visible: true, distinct: true })));
   });
 });
+
+test("切换侧栏服务时按钮位置和小窗高度稳定，长账号列表仅在选中时撑开滚动区域", { skip: !process.env.CHROME_BIN, timeout: 30_000 }, async t => {
+  installTestPluginRuntime();
+  dom.window.localStorage.clear();
+  const app = await loadPluginApp(() => import("./app.js"));
+  const footer = app.experimentalSidebarFooterItems[0]!;
+  if (footer.kind !== "disclosure") throw new Error("Missing compact panel");
+  const now = Date.now();
+  const windowAt = (label: string, hours: number) => ({ label, usedPercent: 30, resetsAt: new Date(now + hours * 3_600_000).toISOString() });
+  const provider = (id: string, displayName: string, count: number, windows: ReturnType<typeof windowAt>[]) => ({
+    id, displayName, updatedAt: new Date(now).toISOString(), usage: { status: "ok" as const, planLabel: null, windows: [] },
+    accounts: Array.from({ length: count }, (_, i) => ({ key: String(i), label: `Demo ${i}`, weight: 1,
+      usage: { status: "ok" as const, planLabel: null, windows } })),
+  });
+  const snapshot: AccountLimitsPanelSnapshot = { machines: [{ id: "local", displayName: "Demo", source: "bb-providers", status: "connected", error: null,
+    providers: [
+      provider("claude-code", "Claude", 8, [windowAt("Weekly limit", 73)]),
+      provider("acp-agy", "AGY", 1, [windowAt("Gemini Models: Weekly limit", 110), windowAt("Gemini Models: 5-hour limit", 2),
+        windowAt("Claude and GPT models: Weekly limit", 95), windowAt("Claude and GPT models: 5-hour limit", 3)]),
+      provider("codex", "Codex", 1, [windowAt("Weekly limit", 87)]),
+    ] }] };
+  const compact = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
+  t.after(() => { compact.lifecycle.unmount(); dom.window.localStorage.clear(); });
+  const root = within(compact.container);
+  await root.findByRole("button", { name: "Claude" });
+  const panels: string[] = [];
+  for (const details of [false, true]) {
+    await act(async () => { setAccountDetails(root, details); });
+    for (const name of ["Claude", "AGY", "Codex"]) {
+      await act(async () => { root.getByRole("button", { name }).click(); });
+      if (!details) assert.equal(root.getAllByRole("progressbar").length, name === "AGY" ? 4 : 1);
+      panels.push(compact.container.innerHTML);
+    }
+  }
+  assert.equal(compact.inspection.rpcCalls.length, 1);
+  const frames = ["20rem", "50svh"].flatMap(cap => panels.map(panel => {
+    const html = `<style>body{margin:0}#host{display:flex;flex-direction:column;max-height:${cap};overflow:auto}${panelStyles}</style><div id="host">${panel}</div>`;
+    return `<iframe width="312" height="1240" srcdoc="${html.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"></iframe>`;
+  }));
+  await withBrowser(frames.join(""), async ({ evaluate }) => {
+    const rows = await evaluate(`[...document.querySelectorAll("iframe")].map(frame => {
+      const host = frame.contentDocument.getElementById("host");
+      const button = host.querySelector('button[aria-label="AGY"]');
+      return [host.clientHeight, Math.round(host.getBoundingClientRect().bottom - button.getBoundingClientRect().top), host.scrollHeight];
+    })`) as number[][];
+    for (const index of [0, 3, 6, 9]) {
+      const positions = rows.slice(index, index + 3).map(row => row.slice(0, 2));
+      assert.deepEqual(positions, Array(3).fill(positions[0]), JSON.stringify(rows));
+    }
+    assert.ok(rows[9]![2]! > rows[9]![0]!);
+    assert.equal(rows[11]![2], rows[11]![0]);
+  });
+});

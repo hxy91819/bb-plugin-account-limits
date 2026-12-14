@@ -13,7 +13,7 @@ export async function withBrowser(html: string, run: (page: {
   assert.ok(chrome);
   const directory = await mkdtemp(join(tmpdir(), "quota-browser-"));
   const browser = spawn(chrome, [
-    "--headless", "--no-sandbox", "--disable-gpu", "--disable-background-networking",
+    "--headless", "--window-size=1024,768", "--no-sandbox", "--disable-gpu", "--disable-background-networking",
     "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0",
     `--user-data-dir=${join(directory, "profile")}`, "about:blank",
   ], { stdio: ["ignore", "ignore", "pipe"] });
