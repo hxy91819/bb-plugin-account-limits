@@ -20,6 +20,20 @@ function preferCodexPool(snapshot: AccountLimitsPanelSnapshot): AccountLimitsPan
 }
 
 
+/** Prefer BB's built-in Antigravity usage over a duplicate custom AGY entry on the same machine. */
+function preferNativeAntigravity(snapshot: AccountLimitsPanelSnapshot): AccountLimitsPanelSnapshot {
+  const hasDuplicate = (machine: AccountLimitsPanelSnapshot["machines"][number]) =>
+    machine.source === "bb-providers"
+    && machine.providers.some(provider => provider.id === "acp-agy")
+    && machine.providers.some(provider => provider.id === "acp-antigravity"
+      && ((provider.usage.status === "ok" && provider.usage.windows.length > 0)
+        || provider.accounts.some(account => account.usage.status === "ok" && account.usage.windows.length > 0)));
+  if (!snapshot.machines.some(hasDuplicate)) return snapshot;
+  return { machines: snapshot.machines.map(machine => hasDuplicate(machine)
+    ? { ...machine, providers: machine.providers.filter(provider => provider.id !== "acp-agy") }
+    : machine) };
+}
+
 export function quotaProviderRefreshInput(providerId: string, source: NonNullable<AccountLimitsReadInput["source"]>, machineId: string): AccountLimitsReadInput {
   return { source, providerIds: [providerId], force: true,
     ...(source === "bb-providers" ? { hostId: machineId.startsWith("bb:") ? machineId.slice(3) : machineId } : {}) };
@@ -28,7 +42,7 @@ export function quotaProviderRefreshInput(providerId: string, source: NonNullabl
 /** Filtering is presentation-only: failed records remain in the underlying snapshot. */
 export function visibleQuota(snapshot: AccountLimitsPanelSnapshot | null, hideFailures: boolean, hideFreeAccounts = false): AccountLimitsPanelSnapshot | null {
   if (!snapshot) return snapshot;
-  const preferred = groupNativeCodexProfiles(preferCodexPool(filterAccounts(snapshot, hideFreeAccounts)));
+  const preferred = groupNativeCodexProfiles(preferNativeAntigravity(preferCodexPool(filterAccounts(snapshot, hideFreeAccounts))));
   if (!hideFailures) return preferred;
   return { machines: preferred.machines.flatMap(machine => {
     if (machine.status !== "connected") return [];
@@ -144,7 +158,7 @@ export function providerAccounts(provider: AccountLimitsPanelSnapshot["machines"
 export interface QuotaAlert { key: string; level: number; title: string; resetsAt: number | null; }
 export function quotaAlerts(snapshot: AccountLimitsPanelSnapshot): QuotaAlert[] {
   const now = Date.now();
-  return groupNativeCodexProfiles(preferCodexPool(snapshot)).machines.flatMap(machine => machine.status !== "connected" || machine.error ? [] : machine.providers.flatMap(provider => {
+  return groupNativeCodexProfiles(preferNativeAntigravity(preferCodexPool(snapshot))).machines.flatMap(machine => machine.status !== "connected" || machine.error ? [] : machine.providers.flatMap(provider => {
     const accounts = providerAccounts(provider);
     // Failed reads lose their tier in the normalized DTO. They may belong to any
     // current cohort, so do not let regrouping manufacture a smaller full pool.

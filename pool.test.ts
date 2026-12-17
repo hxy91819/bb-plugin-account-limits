@@ -90,8 +90,11 @@ test("窗口归一化覆盖分组前缀与非标准窗口", () => {
   assert.deepEqual(normalizeCliproxyWindow("Weekly limit"), { id: "7d", kind: "weekly", label: "7d" });
   assert.deepEqual(normalizeCliproxyWindow("Weekly scoped limit"), { id: "scoped", kind: "custom", label: "scoped" });
   assert.deepEqual(normalizeCliproxyWindow("Gemini Models: 5-hour limit"), { id: "Gem 5h", kind: "custom", label: "Gem 5h" });
+  assert.deepEqual(normalizeCliproxyWindow("Gemini Models: Five Hour Limit"), { id: "Gem 5h", kind: "custom", label: "Gem 5h" });
   assert.deepEqual(normalizeCliproxyWindow("Gemini Models: Weekly limit"), { id: "Gem 7d", kind: "custom", label: "Gem 7d" });
+  assert.deepEqual(normalizeCliproxyWindow("Gemini Models: Weekly Limit"), { id: "Gem 7d", kind: "custom", label: "Gem 7d" });
   assert.deepEqual(normalizeCliproxyWindow("Claude and GPT models: 5-hour limit"), { id: "C/G 5h", kind: "custom", label: "C/G 5h" });
+  assert.deepEqual(normalizeCliproxyWindow("Claude and GPT models: Five Hour Limit"), { id: "C/G 5h", kind: "custom", label: "C/G 5h" });
   assert.deepEqual(normalizeCliproxyWindow("Claude and GPT models: Weekly limit"), { id: "C/G 7d", kind: "custom", label: "C/G 7d" });
 });
 

@@ -133,7 +133,7 @@ export const panelStyles = `
 .limits-panel .limits-pool-label { display: flex; align-items: center; gap: 6px; margin-bottom: 14px; color: var(--muted-foreground); font-size: 11px; font-weight: 500; }
 .limits-panel .limits-message { color: var(--muted-foreground); font-size: 12px; line-height: 1.7; padding: 16px 0; min-width: 0; overflow-wrap: anywhere; }
 .limits-panel .limits-message--error { color: var(--limits-danger-text); }
-.limits-panel .limits-alert { padding: 12px 16px; margin-bottom: 14px; border: 1px solid color-mix(in srgb, var(--destructive) 25%, var(--card)); background: color-mix(in srgb, var(--destructive) 5%, var(--card)); color: var(--limits-danger-text); font-size: 12px; border-radius: 10px; overflow-wrap: anywhere; }
+.limits-panel .limits-alert { padding: 8px 12px; margin-bottom: 12px; border: 1px solid color-mix(in srgb, var(--destructive) 25%, var(--card)); background: color-mix(in srgb, var(--destructive) 5%, var(--card)); color: var(--limits-danger-text); font-size: 12px; border-radius: 8px; overflow-wrap: anywhere; }
 .limits-panel .limits-empty { padding: 44px 24px; border: 1px dashed var(--limits-line); border-radius: 16px; text-align: center; color: var(--muted-foreground); font-size: 12px; }
 .limits-panel .limits-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 180px; color: var(--muted-foreground); font-size: 12px; }
 @keyframes limits-spin { to { transform: rotate(360deg); } }
@@ -237,8 +237,14 @@ export const panelStyles = `
 .limits-compact .limits-compact-body { display: grid; grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; padding: 0 12px; }
 .limits-compact .limits-compact-pane { grid-area: 1 / 1; min-width: 0; min-height: 0; padding-bottom: 12px; }
 .limits-compact .limits-compact-pane[aria-hidden=true] { visibility: hidden; overflow: clip; }
-.limits-compact .limits-compact-context { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 10px; font-size: 10px; color: var(--muted-foreground); }
+.limits-compact .limits-compact-context { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; font-size: 10px; color: var(--muted-foreground); }
 .limits-compact .limits-compact-context > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.limits-compact .limits-compact-error-toggle { display: inline-flex; align-items: center; gap: 3px; max-width: 68%; padding: 1px 5px; border: 1px solid color-mix(in srgb, var(--destructive) 25%, var(--card)); border-radius: 4px; background: color-mix(in srgb, var(--destructive) 6%, transparent); color: var(--limits-danger-text); font-size: 10px; line-height: 1.4; flex-shrink: 0; }
+.limits-compact .limits-compact-error-toggle:hover { background: color-mix(in srgb, var(--destructive) 12%, transparent); }
+.limits-compact .limits-compact-error-toggle > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.limits-compact .limits-compact-error-chevron { flex: none; font-size: 9px; line-height: 1; opacity: .8; }
+.limits-compact .limits-alert { padding: 5px 8px; margin: 0 0 8px; font-size: 10px; line-height: 1.45; border-radius: 6px; }
+.limits-compact > .limits-alert { margin: 0 10px 8px; }
 .limits-compact .limits-compact-account + .limits-compact-account { margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--limits-line); }
 .limits-compact .limits-compact-identity { display: flex; gap: 7px; align-items: baseline; margin-bottom: 10px; min-width: 0; }
 .limits-compact .limits-compact-identity h3 { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 500; }

@@ -96,6 +96,7 @@ export function createNativeProviderPanelReader(deps: NativeProviderPanelDepende
             const result = await deps.readUsage({ hostId: host.id, providerId: provider.id, refresh: input.force === true });
             const usage = result[provider.id];
             const freshCollection = provider.pluginId === "provider-codex" || provider.pluginId === "provider-claude-code"
+              || (provider.pluginId === "provider-acp" && (provider.id === "acp-antigravity" || provider.id === "acp-agy"))
               || (provider.pluginId === "acp-extensions" && provider.id === "acp-agy");
             resolved[index] = usage
               ? retainNativeHistory(toProvider(provider.id, provider.displayName, usage, freshCollection ? (deps.now?.() ?? Date.now()) : null), prior)

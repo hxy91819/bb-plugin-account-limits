@@ -2155,3 +2155,63 @@ test("切换侧栏服务时按钮位置和小窗高度稳定，长账号列表�
     assert.equal(rows[11]![2], rows[11]![0]);
   });
 });
+
+test("精简小窗将来源刷新错误折叠为上下文行提示并可展开，且内建 Antigravity 去重自定义 AGY 并配对 Five Hour Limit", async t => {
+  installTestPluginRuntime();
+  dom.window.localStorage.clear();
+  const app = await loadPluginApp(() => import("./app.js"));
+  const footer = app.experimentalSidebarFooterItems[0]!;
+  if (footer.kind !== "disclosure") throw new Error("Missing compact panel");
+  const now = Date.now();
+  const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  const snapshot: AccountLimitsPanelSnapshot = { machines: [
+    { id: "proxy", source: "cliproxy", displayName: "Proxy", status: "connected",
+      error: "刷新失败，正在显示缓存：cliproxy-credential-query-403", providers: [{
+        id: "cliproxy-claude", displayName: "Claude", updatedAt: new Date(now).toISOString(),
+        usage: { status: "ok", planLabel: null, windows: [] },
+        accounts: [{ key: "a", label: "Demo", weight: 1, usage: { status: "ok", planLabel: "Pro", windows: [{ label: "Weekly limit", usedPercent: 40, resetsAt: at(72) }] } }],
+      }] },
+    { id: "bb:local", source: "bb-providers", displayName: "Local", status: "connected", error: null, providers: [
+      { id: "acp-antigravity", displayName: "Antigravity", updatedAt: new Date(now).toISOString(),
+        usage: { status: "ok", planLabel: null, windows: [] },
+        accounts: [{ key: "acp-antigravity", label: "Antigravity", weight: 1, usage: { status: "ok", planLabel: null, windows: [
+          { label: "Gemini Models: Weekly Limit", usedPercent: 35, resetsAt: at(100) },
+          { label: "Gemini Models: Five Hour Limit", usedPercent: 32, resetsAt: at(2) },
+          { label: "Claude and GPT models: Weekly Limit", usedPercent: 87.6, resetsAt: at(90) },
+          { label: "Claude and GPT models: Five Hour Limit", usedPercent: 8, resetsAt: at(3) },
+        ] } }] },
+      { id: "acp-agy", displayName: "Antigravity (AGY)", updatedAt: new Date(now).toISOString(),
+        usage: { status: "ok", planLabel: null, windows: [] },
+        accounts: [{ key: "acp-agy", label: "Antigravity (AGY)", weight: 1, usage: { status: "ok", planLabel: null, windows: [
+          { label: "Gemini Models: Weekly limit", usedPercent: 36, resetsAt: at(100) },
+          { label: "Gemini Models: 5-hour limit", usedPercent: 32, resetsAt: at(2) },
+        ] } }] },
+    ] },
+  ] };
+  const compact = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
+  t.after(() => { compact.lifecycle.unmount(); dom.window.localStorage.clear(); });
+  const root = within(compact.container);
+  await root.findByRole("button", { name: "Claude" });
+  assert.ok(root.getByRole("button", { name: "Antigravity" }));
+  assert.equal(root.queryByRole("button", { name: "Antigravity (AGY)" }), null);
+
+  // Machine error stays collapsed into the context row until toggled.
+  assert.equal(root.queryByRole("alert"), null);
+  const toggle = root.getByRole("button", { name: "查看错误详情：刷新失败，正在显示缓存：cliproxy-credential-query-403" });
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(toggle.getAttribute("title"), "刷新失败，正在显示缓存：cliproxy-credential-query-403");
+  await act(async () => { toggle.click(); });
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(root.getByRole("alert").textContent, "刷新失败，正在显示缓存：cliproxy-credential-query-403");
+  await act(async () => { toggle.click(); });
+  assert.equal(root.queryByRole("alert"), null);
+  assert.equal(compact.inspection.rpcCalls.length, 1);
+
+  // First-party Antigravity pairs Five Hour Limit beneath the two weekly bars instead of falling into otherWindows.
+  await act(async () => { root.getByRole("button", { name: "Antigravity" }).click(); });
+  const activePane = compact.container.querySelector('.limits-compact-pane[aria-hidden="false"]') as HTMLElement;
+  assert.equal(activePane.querySelectorAll(".limits-meter-track").length, 2);
+  assert.equal(activePane.querySelectorAll(".limits-other-windows").length, 0);
+  assert.ok(within(activePane).getByRole("list", { name: "Gem 5h 短期限制" }));
+  assert.ok(within(activePane).getByRole("list", { name: "C/G 5h 短期限制" }));
+});

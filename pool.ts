@@ -23,7 +23,7 @@ const shortGroupPrefixes: Record<string, string> = {
 
 function normalizeBaseWindow(label: string): CliproxyWindowIdentity {
   const text = label.trim().toLowerCase();
-  if (text === "5-hour limit" || text === "five-hour limit" || text === "5h" || text === "session") return { id: "5h", kind: "five-hour", label: "5h" };
+  if (text === "5-hour limit" || text === "five-hour limit" || text === "five hour limit" || text === "5h" || text === "session") return { id: "5h", kind: "five-hour", label: "5h" };
   if (text === "weekly limit" || text === "7d") return { id: "7d", kind: "weekly", label: "7d" };
   if (text === "daily limit") return { id: "1d", kind: "daily", label: "1d" };
   if (text === "weekly fable limit") return { id: "scoped", kind: "custom", label: "Fable 7d" };

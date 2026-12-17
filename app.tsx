@@ -37,7 +37,9 @@ function shortWindowLabel(label: string): string {
   const exact: Record<string, string> = {
     "5-hour limit": "5h",
     "Five-hour limit": "5h",
+    "Five Hour Limit": "5h",
     "Weekly limit": "周",
+    "Weekly Limit": "周",
     "Weekly scoped limit": "专属",
     "Current limit": "当前",
     "Secondary limit": "次级",
@@ -46,10 +48,16 @@ function shortWindowLabel(label: string): string {
   return label
     .replaceAll("Gemini Models: ", "Gemini ")
     .replaceAll("Claude and GPT models: ", "C/GPT ")
-    .replaceAll("5-hour limit", "5h")
-    .replaceAll("Weekly limit", "周")
+    .replace(/\b(?:5-hour|five[- ]hour) limit\b/giu, "5h")
+    .replace(/\bweekly limit\b/giu, "周")
     .replace(/\b7d\b/gu, "周")
     .replace(/(\d+)-minute limit/u, "$1m");
+}
+
+function compactErrorSummary(message: string): string {
+  if (message.includes("刷新失败") && message.includes("缓存")) return "刷新失败 · 显示缓存";
+  if (message.includes("缓存")) return "暂不可用 · 显示缓存";
+  return "读取失败";
 }
 
 function groupWindowsByAccount(windows: readonly QuotaWindow[]) {
@@ -661,6 +669,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
   const [mode, setMode] = useQuotaChoicePreference<DisplayMode>("display-mode", "remaining", ["remaining", "used"]);
   const [view, setView] = useQuotaChoicePreference<PanelView>("view", "pool", ["accounts", "pool"]);
   const [selected, setSelected] = useState("");
+  const [expandedError, setExpandedError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(timer); }, []);
   const { values: displaySettings } = useSettings();
@@ -687,12 +696,24 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
     const orderedAccounts = view === "accounts"
       ? orderAccountsByReset(entry.provider.accounts.filter(account => !hideFailures || account.usage.status === "ok" || Boolean(account.lastKnown)), now)
       : [];
+    const errorExpanded = expandedError === entry.key;
     return {
       key: entry.key,
       content: <>
-        {entry.machine.error && <p role="alert" className="limits-alert">{entry.machine.error}</p>}
-        {entry.machine.status === "disconnected" ? <p className="limits-empty">此机器未连接，无法读取额度。</p> : <>
-          <div className="limits-compact-context"><span title={`${sourceNames[entry.machine.source ?? "cliproxy"]} · ${entry.machine.displayName}`}>{sourceNames[entry.machine.source ?? "cliproxy"]}</span></div>
+        {entry.machine.status === "disconnected" ? <>
+          {entry.machine.error && <p role="alert" className="limits-alert">{entry.machine.error}</p>}
+          <p className="limits-empty">此机器未连接，无法读取额度。</p>
+        </> : <>
+          <div className="limits-compact-context">
+            <span title={`${sourceNames[entry.machine.source ?? "cliproxy"]} · ${entry.machine.displayName}`}>{sourceNames[entry.machine.source ?? "cliproxy"]}</span>
+            {entry.machine.error && <button type="button" className="limits-compact-error-toggle" aria-expanded={errorExpanded}
+              aria-label={`查看错误详情：${entry.machine.error}`} title={entry.machine.error}
+              onClick={() => setExpandedError(current => current === entry.key ? null : entry.key)}>
+              <span>{compactErrorSummary(entry.machine.error)}</span>
+              <span className="limits-compact-error-chevron" aria-hidden="true">{errorExpanded ? "▴" : "▾"}</span>
+            </button>}
+          </div>
+          {entry.machine.error && errorExpanded && <p role="alert" className="limits-alert">{entry.machine.error}</p>}
           <PoolUsage view={view} showFailures={!hideFailures && view === "pool"} provider={entry.provider} now={now} mode={mode} />
           {view === "accounts" && <section className="limits-account-details" aria-label="账号详情"><h3>账号详情</h3>{entry.provider.accounts.length ? orderedAccounts.map(account => <section key={account.key} className="limits-compact-account" aria-label={`${account.label} 的额度`}>
             <div className="limits-compact-identity"><h3 title={account.label}>{account.label}</h3>{account.usage.status === "ok" && account.usage.planLabel && <span title={account.usage.planLabel}>{account.usage.planLabel}</span>}</div>
@@ -702,7 +723,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
         </>}
       </>,
     };
-  }), [entries, view, hideFailures, now, mode]);
+  }), [entries, view, hideFailures, now, mode, expandedError]);
   return <section ref={panelRef} className="limits-panel limits-compact" data-multiple={entries.length > 1 || undefined} aria-label="账户额度精简版">
     <header className="limits-compact-head">
       <span className="limits-compact-brand"><QuotaMark /><strong>账户额度</strong></span>

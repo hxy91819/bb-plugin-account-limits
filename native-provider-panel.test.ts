@@ -245,23 +245,32 @@ test("transient native provider errors retain lastKnown history while auth failu
   assert.equal(expired.machines[0]!.providers[0]!.accounts[0]!.lastKnown, undefined);
 });
 
-test("AGY rates Gemini and Claude/GPT independently without trusting unrelated ACP collectors", async () => {
+test("Antigravity and AGY rate Gemini and Claude/GPT independently without trusting unrelated ACP collectors", async () => {
   const { compactServiceSummaries } = await import("./quota-presentation.js");
   const now = Date.parse("2026-12-10T00:00:00Z");
   const reader = createNativeProviderPanelReader({
     listHosts: async () => [hosts[0]!],
     listProviders: async () => [
-      { id: "acp-agy", displayName: "AGY", pluginId: "acp-extensions" },
+      { id: "acp-antigravity", displayName: "Antigravity", pluginId: "provider-acp" },
+      { id: "acp-agy", displayName: "AGY", pluginId: "provider-acp" },
+      { id: "acp-agy-legacy", displayName: "Other", pluginId: "provider-acp" },
       { id: "acp-other", displayName: "Other", pluginId: "acp-extensions" },
     ],
     now: () => now,
-    readUsage: async ({ providerId }) => ({ [providerId]: { ...ok, windows: [
+    readUsage: async ({ providerId }) => ({ [providerId]: { ...ok, windows: providerId === "acp-antigravity" ? [
+      { label: "Gemini Models: Weekly Limit", usedPercent: 1, resetsAt: "2026-12-16T23:00:00Z", model: "Gemini", kind: "weekly" },
+      { label: "Gemini Models: Five Hour Limit", usedPercent: 100, resetsAt: "2026-12-10T03:00:00Z", model: "Gemini", kind: "five-hour" },
+      { label: "Claude and GPT models: Weekly Limit", usedPercent: 80, resetsAt: "2026-12-16T00:00:00Z", model: "Claude and GPT", kind: "weekly" },
+    ] : [
       { label: "Gemini Models: Weekly limit", usedPercent: 1, resetsAt: "2026-12-16T23:00:00Z" },
       { label: "Claude and GPT models: Weekly limit", usedPercent: 80, resetsAt: "2026-12-16T00:00:00Z" },
     ] } }),
   });
-  const [agy, other] = (await reader({})).machines[0]!.providers;
+  const [antigravity, agy, otherAcp, otherLegacy] = (await reader({})).machines[0]!.providers;
+  assert.deepEqual(compactServiceSummaries(antigravity!, now).map(metric => metric.pace?.level), ["blocked", "conserve"]);
   assert.deepEqual(compactServiceSummaries(agy!, now).map(metric => metric.pace?.level), ["normal", "conserve"]);
-  assert.equal(other!.updatedAt, null);
+  assert.equal(otherAcp!.updatedAt, null);
+  assert.equal(otherLegacy!.updatedAt, null);
+  assert.deepEqual(compactServiceSummaries(antigravity!, now + 3_600_001).map(metric => metric.pace?.level), ["unknown", "unknown"]);
   assert.deepEqual(compactServiceSummaries(agy!, now + 3_600_001).map(metric => metric.pace?.level), ["unknown", "unknown"]);
 });

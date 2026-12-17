@@ -819,3 +819,38 @@ test("shared quota UI store notifies subscribers once on completion instead of d
     unsubscribe();
   }
 });
+
+test("first-party Antigravity deduplicates custom AGY on the same machine while keeping fallback and other hosts", () => {
+  const okWindows = [
+    { label: "Gemini Models: Weekly Limit", usedPercent: 85, resetsAt: "2099-01-01T00:00:00Z" },
+    { label: "Gemini Models: Five Hour Limit", usedPercent: 10, resetsAt: "2099-01-01T00:00:00Z" },
+  ];
+  const makeProvider = (id: string, displayName: string, ok = true): AccountLimitsPanelSnapshot["machines"][number]["providers"][number] => ({
+    id, displayName, updatedAt: "2026-12-17T15:00:00Z",
+    usage: ok ? { status: "ok", planLabel: null, windows: okWindows.map(w => ({ ...w, accountLabel: displayName })) } : { status: "unauthenticated" },
+    accounts: [{ key: id, label: displayName, weight: 1, usage: ok ? { status: "ok", planLabel: null, windows: okWindows } : { status: "unauthenticated" } }],
+  });
+  const data: AccountLimitsPanelSnapshot = { machines: [
+    { id: "bb:local", source: "bb-providers", displayName: "Local", status: "connected", error: null, providers: [
+      makeProvider("acp-antigravity", "Antigravity", true),
+      makeProvider("acp-agy", "Antigravity (AGY)", true),
+    ] },
+    { id: "bb:fallback", source: "bb-providers", displayName: "Fallback", status: "connected", error: null, providers: [
+      makeProvider("acp-antigravity", "Antigravity", false),
+      makeProvider("acp-agy", "Antigravity (AGY)", true),
+    ] },
+    { id: "bb:remote", source: "bb-providers", displayName: "Remote", status: "connected", error: null, providers: [
+      makeProvider("acp-agy", "Antigravity (AGY)", true),
+    ] },
+    { id: "cliproxy:local", source: "cliproxy", displayName: "Proxy", status: "connected", error: null, providers: [
+      makeProvider("cliproxy-antigravity", "Gemini · Antigravity", true),
+    ] },
+  ] };
+  const visible = visibleQuota(data, false)!;
+  assert.deepEqual(visible.machines[0]!.providers.map(p => p.id), ["acp-antigravity"]);
+  assert.deepEqual(visible.machines[1]!.providers.map(p => p.id), ["acp-antigravity", "acp-agy"]);
+  assert.deepEqual(visible.machines[2]!.providers.map(p => p.id), ["acp-agy"]);
+  assert.deepEqual(visible.machines[3]!.providers.map(p => p.id), ["cliproxy-antigravity"]);
+  const alerts = quotaAlerts(data).filter(alert => alert.level > 0).map(alert => JSON.parse(alert.key)[2]);
+  assert.deepEqual(alerts, ["acp-antigravity", "acp-agy", "acp-agy", "cliproxy-antigravity"]);
+});
