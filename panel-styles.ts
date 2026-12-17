@@ -205,8 +205,8 @@ export const panelStyles = `
 .limits-compact .limits-compact-controls { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin: 0 10px 10px; }
 .limits-compact .limits-segment { min-height: 28px; padding: 3px 9px; font-size: 10px; }
 .limits-compact .limits-pool-count { font-size: 10px; }
-.limits-compact .limits-compact-services { display: grid; grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 3px; padding: 3px; margin: 0 10px 12px; border-radius: 8px; background: var(--sidebar-accent, var(--muted)); }
-@container compact-limits (min-width: 217px) and (max-width: 410.99px) {
+.limits-compact .limits-compact-services { display: grid; grid-template-columns: repeat(auto-fit, minmax(102px, 1fr)); gap: 3px; padding: 3px; margin: 0 10px 12px; border-radius: 8px; background: var(--sidebar-accent, var(--muted)); }
+@container compact-limits (min-width: 217px) and (max-width: 442.99px) {
   .limits-compact .limits-compact-services:has(> :nth-child(4):last-child):not(:has([data-overview])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .limits-compact .limits-compact-service { display: grid; grid-template-rows: 16px minmax(18px, 1fr); justify-items: stretch; align-items: center; gap: 4px; min-width: 0; padding: 7px 1px; border: 1px solid transparent; border-radius: 6px; font: inherit; text-align: center; background: transparent; color: var(--muted-foreground); }
@@ -217,10 +217,10 @@ export const panelStyles = `
 .limits-compact .limits-compact-service-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10px; line-height: 15px; }
 .limits-compact .limits-compact-service-value { display: flex; align-items: flex-end; justify-content: center; padding-bottom: 1px; font-size: 13px; font-weight: 600; line-height: 17px; font-variant-numeric: tabular-nums; }
 .limits-compact .limits-compact-service[data-overview] { grid-column: 1 / -1; }
-.limits-compact .limits-compact-service-metrics { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 4px; min-width: 0; }
+.limits-compact .limits-compact-service-metrics { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 3px; min-width: 0; }
 .limits-compact .limits-compact-service-metric { display: flex; flex-direction: column; align-items: center; justify-content: space-between; min-width: 0; font-size: 10px; line-height: 13px; white-space: nowrap; }
-.limits-compact .limits-compact-service-metric strong { padding-bottom: 1px; font-size: 11px; line-height: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.limits-compact .limits-compact-service-metric[data-icon] { flex-direction: row; gap: 2px; }
+.limits-compact .limits-compact-service-metric strong { padding-bottom: 1px; font-size: 10.5px; line-height: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.limits-compact .limits-compact-service-metric[data-icon] { flex-direction: row; gap: 1.5px; }
 .limits-panel .limits-quota-icon { color: var(--foreground); filter: grayscale(1); opacity: .74; display: inline-flex; align-items: center; vertical-align: middle; flex: none; }
 .limits-panel .limits-quota-icon :is(img, svg) { width: 12px; height: 12px; object-fit: contain; }
 .limits-panel .limits-quota-icon svg { opacity: .78; }

@@ -2249,7 +2249,7 @@ test("小窗双指标 Antigravity 卡片在常见侧栏宽度下保持单行横�
   await root.findByRole("button", { name: "Antigravity" });
   await act(async () => { root.getByRole("button", { name: "小窗：已用" }).click(); });
   const html = `<style>body{margin:0;font-family:system-ui,sans-serif}${panelStyles}</style>${compact.container.innerHTML}`;
-  const frames = [280, 312, 390, 412, 460].map(width =>
+  const frames = [280, 312, 390, 412, 444, 460].map(width =>
     `<iframe width="${width}" height="400" srcdoc="${html.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"></iframe>`,
   ).join("");
   await withBrowser(frames, async ({ evaluate }) => {
