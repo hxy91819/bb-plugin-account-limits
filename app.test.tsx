@@ -2175,9 +2175,9 @@ test("精简小窗将来源刷新错误折叠为上下文行提示并可展开�
       { id: "acp-antigravity", displayName: "Antigravity", updatedAt: new Date(now).toISOString(),
         usage: { status: "ok", planLabel: null, windows: [] },
         accounts: [{ key: "acp-antigravity", label: "Antigravity", weight: 1, usage: { status: "ok", planLabel: null, windows: [
-          { label: "Gemini Models: Weekly Limit", usedPercent: 35, resetsAt: at(100) },
+          { label: "Gemini Models: Weekly Limit", usedPercent: 34.98, resetsAt: at(100) },
           { label: "Gemini Models: Five Hour Limit", usedPercent: 32, resetsAt: at(2) },
-          { label: "Claude and GPT models: Weekly Limit", usedPercent: 87.6, resetsAt: at(90) },
+          { label: "Claude and GPT models: Weekly Limit", usedPercent: 87.61, resetsAt: at(90) },
           { label: "Claude and GPT models: Five Hour Limit", usedPercent: 8, resetsAt: at(3) },
         ] } }] },
       { id: "acp-agy", displayName: "Antigravity (AGY)", updatedAt: new Date(now).toISOString(),
@@ -2207,11 +2207,57 @@ test("精简小窗将来源刷新错误折叠为上下文行提示并可展开�
   assert.equal(root.queryByRole("alert"), null);
   assert.equal(compact.inspection.rpcCalls.length, 1);
 
+  // Multi-metric compact cards round to whole percentages so both icons fit horizontally.
+  const antigravityCard = root.getByRole("button", { name: "Antigravity" });
+  assert.equal(within(antigravityCard).getByTitle("Gemini 周额度").textContent, "65%");
+  assert.equal(within(antigravityCard).getByTitle("Claude / GPT 周额度").textContent, "12%");
+
   // First-party Antigravity pairs Five Hour Limit beneath the two weekly bars instead of falling into otherWindows.
-  await act(async () => { root.getByRole("button", { name: "Antigravity" }).click(); });
+  await act(async () => { antigravityCard.click(); });
   const activePane = compact.container.querySelector('.limits-compact-pane[aria-hidden="false"]') as HTMLElement;
   assert.equal(activePane.querySelectorAll(".limits-meter-track").length, 2);
   assert.equal(activePane.querySelectorAll(".limits-other-windows").length, 0);
   assert.ok(within(activePane).getByRole("list", { name: "Gem 5h 短期限制" }));
   assert.ok(within(activePane).getByRole("list", { name: "C/G 5h 短期限制" }));
+});
+
+test("小窗双指标 Antigravity 卡片在常见侧栏宽度下保持单行横向展示", { skip: !process.env.CHROME_BIN, timeout: 30_000 }, async t => {
+  installTestPluginRuntime();
+  dom.window.localStorage.clear();
+  const app = await loadPluginApp(() => import("./app.js"));
+  const footer = app.experimentalSidebarFooterItems[0]!;
+  if (footer.kind !== "disclosure") throw new Error("Missing compact panel");
+  const now = Date.now();
+  const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  const single = (id: string, displayName: string, usedPercent: number) => ({
+    id, displayName, updatedAt: new Date(now).toISOString(), usage: { status: "ok" as const, planLabel: null, windows: [] },
+    accounts: [{ key: id, label: displayName, weight: 1, usage: { status: "ok" as const, planLabel: null, windows: [{ label: "Weekly limit", usedPercent, resetsAt: at(72) }] } }],
+  });
+  const snapshot: AccountLimitsPanelSnapshot = { machines: [{ id: "bb:local", source: "bb-providers", displayName: "Local", status: "connected", error: null, providers: [
+    single("claude-code", "Claude", 78.9),
+    { id: "acp-antigravity", displayName: "Antigravity", updatedAt: new Date(now).toISOString(), usage: { status: "ok", planLabel: null, windows: [] },
+      accounts: [{ key: "acp-antigravity", label: "Antigravity", weight: 1, usage: { status: "ok", planLabel: null, windows: [
+        { label: "Gemini Models: Weekly Limit", usedPercent: 34.98, resetsAt: at(100) },
+        { label: "Claude and GPT models: Weekly Limit", usedPercent: 87.61, resetsAt: at(90) },
+      ] } }] },
+    single("codex", "Codex", 100),
+    single("acp-grok", "Grok", 12),
+  ] }] };
+  const compact = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
+  t.after(() => { compact.lifecycle.unmount(); dom.window.localStorage.clear(); });
+  const root = within(compact.container);
+  await root.findByRole("button", { name: "Antigravity" });
+  await act(async () => { root.getByRole("button", { name: "小窗：已用" }).click(); });
+  const html = `<style>body{margin:0;font-family:system-ui,sans-serif}${panelStyles}</style>${compact.container.innerHTML}`;
+  const frames = [280, 312, 390, 412, 460].map(width =>
+    `<iframe width="${width}" height="400" srcdoc="${html.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"></iframe>`,
+  ).join("");
+  await withBrowser(frames, async ({ evaluate }) => {
+    const rows = await evaluate(`[...document.querySelectorAll("iframe")].map(frame => {
+      const card = frame.contentDocument.querySelector('button[aria-label="Antigravity"]');
+      const metrics = [...card.querySelectorAll(".limits-compact-service-metric")].map(el => el.getBoundingClientRect());
+      return { width: Number(frame.width), cardWidth: Math.round(card.getBoundingClientRect().width), sameRow: Math.abs(metrics[0].top - metrics[1].top) <= 1 };
+    })`) as Array<{ width: number; cardWidth: number; sameRow: boolean }>;
+    for (const row of rows) assert.equal(row.sameRow, true, JSON.stringify(row));
+  });
 });

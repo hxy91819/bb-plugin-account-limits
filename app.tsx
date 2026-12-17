@@ -749,8 +749,9 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
     </div>
     {entries.length > 0 && <div className="limits-compact-services" aria-label="额度服务">
       {entries.map(entry => {
+        const compactPrecision: 0 | 1 = entry.rawMetrics.length > 1 ? 0 : 1;
         const metrics = entry.rawMetrics.map(metric => {
-          const value = metric.usedPercent === null ? null : quotaValue({ usedPercent: metric.usedPercent, partial: metric.partial, pace: metric.pace }, mode, 1);
+          const value = metric.usedPercent === null ? null : quotaValue({ usedPercent: metric.usedPercent, partial: metric.partial, pace: metric.pace }, mode, compactPrecision);
           return { ...metric, icon: quotaIconName(metric.label), percent: value?.formatted ?? null, tone: value?.tone ?? "unknown", modeLabel: value?.modeLabel };
         });
         const metricValue = (metric: typeof metrics[number]) => {
