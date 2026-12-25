@@ -121,5 +121,8 @@
     "docs/",
     "scripts/package.mjs",
     "provider-brand-assets.ts"
-  ]
+  ],
+  "overrides": {
+    "parse5": "^8.1.1"
+  }
 }
