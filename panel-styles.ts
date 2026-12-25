@@ -229,6 +229,8 @@ export const panelStyles = `
 .limits-panel .limits-meter-label .limits-quota-icon :is(img, svg) { width: 14px; height: 14px; }
 .limits-compact .limits-compact-service[aria-pressed=true] { color: var(--foreground); background: var(--background); border-color: var(--border); box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 4%, transparent); }
 .limits-compact .limits-compact-service:hover { color: var(--foreground); }
+.limits-compact .limits-compact-service[data-stale] { border: 1px dashed var(--warning-text); }
+.limits-panel [data-stale] .limits-meter-track { outline: 1px dashed var(--warning-text); outline-offset: 2px; }
 .limits-compact .limits-compact-service[data-tone=generous] .limits-compact-service-value, .limits-compact .limits-compact-service-metric[data-tone=generous] strong { color: var(--limits-success-text); }
 .limits-compact .limits-compact-service[data-tone=warning] .limits-compact-service-value, .limits-compact .limits-compact-service-metric[data-tone=warning] strong { color: var(--warning-text); }
 .limits-compact .limits-compact-service[data-tone=critical] .limits-compact-service-value, .limits-compact .limits-compact-service-metric[data-tone=critical] strong { color: var(--limits-danger-text); }

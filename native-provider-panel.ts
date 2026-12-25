@@ -55,7 +55,9 @@ function retainNativeHistory(next: PanelProvider, prior: CachedNativeProvider | 
   return {
     ...next,
     accounts: next.accounts.map((account, index) => index === 0
-      ? { ...account, lastKnown: { usage: lastKnown.usage, updatedAt: lastKnown.updatedAt! } }
+      // A failed read carries no identity; keep the last one so the profile stays in its pool.
+      ? { ...account, label: oldAccount!.label, ...(oldAccount!.accountKey ? { accountKey: oldAccount!.accountKey } : {}),
+        lastKnown: { usage: lastKnown.usage, updatedAt: lastKnown.updatedAt! } }
       : account),
   };
 }

@@ -36,17 +36,26 @@ function pooledWindows(windows: readonly AccountWindow[]): AccountWindow[] {
   });
 }
 
+/** A failed query keeps its last measurement in the pool, flagged rather than dropped. */
+function poolableAccount(account: QuotaAccount): QuotaAccount | null {
+  if (!account.accountKey) return null;
+  if (account.usage.status === "ok") return account;
+  if (account.usage.status !== "error" || !account.lastKnown) return null;
+  return { ...account, usage: account.lastKnown.usage, updatedAt: account.lastKnown.updatedAt, staleError: account.usage.message };
+}
+
 export function groupNativeCodexProfiles(snapshot: AccountLimitsPanelSnapshot): AccountLimitsPanelSnapshot {
   let changed = false;
   const machines = snapshot.machines.map(machine => {
     if (machine.source !== "bb-providers" || machine.status !== "connected") return machine;
     const profiles = machine.providers.filter(provider => isNativeCodexProfile(provider.id) && provider.accounts.length > 0
-      && provider.accounts.every(account => account.accountKey && account.usage.status === "ok"));
+      && provider.accounts.every(account => poolableAccount(account)));
     if (profiles.length < 2) return machine;
     changed = true;
     const selected = new Set(profiles.map(provider => provider.id));
     const accountsByIdentity = new Map<string, { account: QuotaAccount; labels: Set<string> }>();
-    for (const provider of profiles) for (const account of provider.accounts) {
+    for (const provider of profiles) for (const raw of provider.accounts) {
+      const account = poolableAccount(raw)!;
       const identity = account.accountKey;
       if (!identity) continue;
       const previous = accountsByIdentity.get(identity);
@@ -54,7 +63,9 @@ export function groupNativeCodexProfiles(snapshot: AccountLimitsPanelSnapshot): 
       if (!previous) accountsByIdentity.set(identity, { account, labels: new Set([label]) });
       else {
         previous.labels.add(label);
-        if (Date.parse(account.updatedAt ?? "") > (Date.parse(previous.account.updatedAt ?? "") || 0)) previous.account = account;
+        const newer = Date.parse(account.updatedAt ?? "") > (Date.parse(previous.account.updatedAt ?? "") || 0);
+        // A current reading always beats a retained one for the same identity.
+        if (account.staleError ? previous.account.staleError && newer : previous.account.staleError || newer) previous.account = account;
       }
     }
     const accounts = [...accountsByIdentity.entries()].map(([identity, entry]) => ({ ...entry.account,

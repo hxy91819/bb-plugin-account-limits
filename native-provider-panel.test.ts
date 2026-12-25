@@ -165,6 +165,29 @@ test("native raw window IDs stay unchanged while pooled same-name windows remain
   }
 });
 
+test("a failed Codex profile stays in the pool with its last quota, flagged and without changing totals", async () => {
+  let failing = false;
+  const reader = createNativeProviderPanelReader({ listHosts: async () => [hosts[0]!],
+    listProviders: async () => [{ id: "codex", displayName: "Codex" }, { id: "codex-b", displayName: "Codex · B" }],
+    readUsage: async ({ providerId }) => ({ [providerId]: failing && providerId === "codex-b"
+      ? { status: "error", message: "HTTP 403", accountEmail: null, planLabel: null }
+      : { ...ok, accountKey: `openai:chatgpt:${providerId}`, windows: [{ ...ok.windows[0]!, resetsAt: null, usedPercent: providerId === "codex" ? 20 : 80 }] } }),
+  });
+  const total = async () => {
+    const { visibleQuota, quotaAlerts } = await import("./quota-presentation.js");
+    const raw = await reader({ force: true });
+    const shown = visibleQuota(raw, true)!.machines[0]!.providers;
+    assert.deepEqual(shown.map(provider => provider.id), ["codex:profiles"]);
+    const pool = aggregateCliproxyPool(shown[0]!.accounts);
+    if (pool.status !== "ok") throw new Error("Expected pool");
+    return { used: pool.windows[0]!.usedPercent, flags: shown[0]!.accounts.map(account => account.staleError), alerts: quotaAlerts(raw).length };
+  };
+  assert.deepEqual(await total(), { used: 50, flags: [undefined, undefined], alerts: 1 });
+  failing = true;
+  // Repeated failures keep the identity and reading.
+  for (let attempt = 0; attempt < 2; attempt++) assert.deepEqual(await total(), { used: 50, flags: [undefined, "HTTP 403"], alerts: 0 });
+});
+
 test("refreshing one native Codex pool never queries another host even when profile IDs overlap", async () => {
   const calls: string[] = [];
   const reader = createNativeProviderPanelReader({

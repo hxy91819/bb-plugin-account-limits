@@ -51,6 +51,8 @@ const cliproxyAccountUsageSchema = z.object({
     updatedAt: z.string().datetime(),
     usage: accountQuotaUsageSchema.options[0],
   }).strict().optional(),
+  /** Pool projection only: the current read failed with this message, so `usage` is the `lastKnown` observation. */
+  staleError: z.string().min(1).optional(),
 }).strict();
 
 export type QuotaAccount = z.infer<typeof cliproxyAccountUsageSchema>;

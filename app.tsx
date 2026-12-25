@@ -382,6 +382,7 @@ function PoolUsage({ provider, now, mode, view, showFailures, unassigned = 0, qu
   return <div className="limits-pools">
     {groups.map(group => <section key={group.id}
       className="limits-pool"
+      data-stale={group.accounts.some(account => account.staleError) || undefined}
       aria-label={!single && group.label ? `${group.label} 的池额度` : undefined}>
       {!single && <h3 className="limits-pool-label" title={group.note}><PanelIcon name="pool" />{group.label ?? "资源池"}<span className="limits-pool-count">{group.accounts.length} 个账号汇总</span>{group.estimated && <span>含估算</span>}</h3>}
       <UnknownAccounts accounts={group.accounts} now={now} showFailures={showFailures} />
@@ -456,10 +457,10 @@ function Usage({ providerId, usage, now, mode, updatedAt = null }: { providerId:
 }
 
 function UnknownAccounts({ accounts, now, showFailures }: { showFailures: boolean; accounts: readonly PanelProvider["accounts"][number][]; now: number }) {
-  const missing = accounts.filter(account => account.usage.status !== "ok" && (showFailures || account.lastKnown));
+  const missing = accounts.filter(account => account.staleError || account.usage.status !== "ok" && (showFailures || account.lastKnown));
   if (!missing.length) return null;
   return <div className="limits-unknown-accounts">
-    {missing.map(account => <p key={account.key}>{account.label}：{account.usage.status === "error" ? "查询失败" : account.usage.status === "expired" ? "登录已过期" : account.usage.status === "unauthenticated" ? "尚未登录" : "所需组件未安装"}{account.lastKnown
+    {missing.map(account => account.staleError ? <p key={account.key} title={account.staleError}>{account.label}：查询失败 · 沿用 {new Date(account.lastKnown!.updatedAt).toLocaleString()} 的额度，仍计入资源池</p> : <p key={account.key}>{account.label}：{account.usage.status === "error" ? "查询失败" : account.usage.status === "expired" ? "登录已过期" : account.usage.status === "unauthenticated" ? "尚未登录" : "所需组件未安装"}{account.lastKnown
       ? <> · 上次更新 {new Date(account.lastKnown.updatedAt).toLocaleString()}；{account.lastKnown.usage.windows.map(window =>
         <span key={window.id ?? normalizeCliproxyWindow(window.label).id}>
           {normalizeCliproxyWindow(window.label).label}：上次{isWeeklyBudget(window.label) ? "周" : ""}剩余 {formatQuotaPercent(100 - window.usedPercent, 1)}%（非当前额度）
@@ -477,7 +478,7 @@ function AccountUsage({ provider, now, mode, hideFailures = false }: { provider:
   if (provider.accounts.length === 0) return <Usage providerId={provider.id} usage={provider.usage} now={now} mode={mode} updatedAt={provider.updatedAt} />;
   return <div className="limits-accounts">
     {ordered.map((account, index) => <section key={account.key} aria-label={`${account.label} 的额度`}
-      className="limits-account">
+      className="limits-account" data-stale={account.staleError ? true : undefined}>
       <div className="limits-identity">
         <span className="limits-account-index" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
         <div className="limits-identity-text">
@@ -485,6 +486,7 @@ function AccountUsage({ provider, now, mode, hideFailures = false }: { provider:
           <div className="limits-account-meta">
             {account.usage.status === "ok" && account.usage.planLabel && account.usage.planLabel.trim() !== account.label.trim() && <span className="limits-plan">{account.usage.planLabel}</span>}
             {account.updatedAt !== undefined && <span>{updatedLabel(account.updatedAt)}</span>}
+            {account.staleError && <span title={account.staleError}>查询失败 · 沿用上次额度</span>}
           </div>
         </div>
       </div>
@@ -715,8 +717,9 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
           </div>
           {entry.machine.error && errorExpanded && <p role="alert" className="limits-alert">{entry.machine.error}</p>}
           <PoolUsage view={view} showFailures={!hideFailures && view === "pool"} provider={entry.provider} now={now} mode={mode} />
-          {view === "accounts" && <section className="limits-account-details" aria-label="账号详情"><h3>账号详情</h3>{entry.provider.accounts.length ? orderedAccounts.map(account => <section key={account.key} className="limits-compact-account" aria-label={`${account.label} 的额度`}>
+          {view === "accounts" && <section className="limits-account-details" aria-label="账号详情"><h3>账号详情</h3>{entry.provider.accounts.length ? orderedAccounts.map(account => <section key={account.key} className="limits-compact-account" data-stale={account.staleError ? true : undefined} aria-label={`${account.label} 的额度`}>
             <div className="limits-compact-identity"><h3 title={account.label}>{account.label}</h3>{account.usage.status === "ok" && account.usage.planLabel && <span title={account.usage.planLabel}>{account.usage.planLabel}</span>}</div>
+            {account.staleError && <p className="limits-message" title={account.staleError}>查询失败 · 沿用上次额度</p>}
             {account.usage.status === "ok" ? account.usage.windows.length ? <QuotaWindows providerId={entry.provider.id} windows={accountWindows(account, now, entry.provider.updatedAt).map(window => ({ ...window, displayLabel: shortWindowLabel(window.label) === "周" ? "周额度" : undefined }))} now={now} mode={mode} /> : <p className="limits-message">未报告额度窗口。</p>
               : <Usage providerId={entry.provider.id} usage={account.usage} now={now} mode={mode} />}
           </section>) : <AccountUsage provider={entry.provider} now={now} mode={mode} hideFailures={hideFailures} />}</section>}
@@ -767,8 +770,9 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
         const overview = metrics.length > 2 || (metrics.length > 1 && metrics.some(metric => metric.partial));
         const count = entry.accountCount > 1 && !metrics.some(metric => metric.partial) ? `${entry.accountCount} 个账号` : null;
         const hasIcons = metrics.some(metric => metric.icon);
-        return <button type="button" key={entry.key} className="limits-compact-service" data-overview={overview || undefined} data-tone={metrics.length === 1 ? metrics[0]!.tone : "normal"} aria-pressed={entry.key === active?.key}
-          aria-label={entry.name} aria-description={[count, summary].filter(Boolean).join("，")}
+        const stale = entry.provider.accounts.some(account => account.staleError);
+        return <button type="button" key={entry.key} className="limits-compact-service" data-overview={overview || undefined} data-stale={stale || undefined} data-tone={metrics.length === 1 ? metrics[0]!.tone : "normal"} aria-pressed={entry.key === active?.key}
+          aria-label={entry.name} aria-description={[count, summary, stale ? "含查询失败账号，沿用上次额度" : ""].filter(Boolean).join("，")}
           title={`${entry.name} · ${entry.machine.displayName} · ${sourceNames[entry.machine.source ?? "cliproxy"]}${summary ? ` · ${summary}${entry.accountCount > 1 ? "（池汇总，各项分别统计）" : ""} · ${detail}` : ""}`}
           onClick={() => setSelected(entry.key)}>
           <span className="limits-compact-service-heading">

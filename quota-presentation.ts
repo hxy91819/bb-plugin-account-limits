@@ -162,7 +162,7 @@ export function quotaAlerts(snapshot: AccountLimitsPanelSnapshot): QuotaAlert[] 
     const accounts = providerAccounts(provider);
     // Failed reads lose their tier in the normalized DTO. They may belong to any
     // current cohort, so do not let regrouping manufacture a smaller full pool.
-    if (accounts.some(account => account.usage.status !== "ok")) return [];
+    if (accounts.some(account => account.usage.status !== "ok" || account.staleError)) return [];
     const groups = groupAccountPools(provider.id, accounts);
     const emptyTypes = new Set(groups.filter(group => group.accounts.some(account =>
       account.usage.status === "ok" && account.usage.windows.length === 0)).map(group => group.typeId));

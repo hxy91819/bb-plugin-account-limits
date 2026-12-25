@@ -9,7 +9,7 @@ A quota dashboard for [BB](https://getbb.app). See subscription windows, account
 ## What it does
 
 - Reads existing BB providers (including named Codex homes and supported ACP providers) through BB's public provider maintenance API, on each connected machine.
-- Combines verified Codex profiles on the same machine into one quota pool. Provider-issued account identities deduplicate aliases; the newest observation wins and account details retain profile labels. Unknown identities and unavailable profiles remain separate. Pools, sources and subscription tiers keep independent boundaries.
+- Combines verified Codex profiles on the same machine into one quota pool. Provider-issued account identities deduplicate aliases; the newest observation wins and account details retain profile labels. A profile whose query fails keeps its last reading in the pool, marked with a dashed outline. Unknown identities, never-read and signed-out profiles remain separate. Pools, sources and subscription tiers keep independent boundaries.
 - Reads Claude and Codex accounts from **BB Account Pooler** through its public usage API.
 - Optionally reads **CLI Proxy** OAuth accounts: Claude, Codex, Grok, Antigravity and Kimi. Other providers can expose verified cached quota signals.
 - Gives each source a collapsible section; folding, account/pool view and remaining/used mode persist in the browser.
