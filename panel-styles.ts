@@ -95,7 +95,10 @@ export const panelStyles = `
 .limits-panel .limits-meter[data-tone=critical] .limits-meter-number { color: var(--limits-danger-text); }
 .limits-panel .limits-meter-track--recovery { display: flex; }
 .limits-panel .limits-recovery-preview { background-image: repeating-linear-gradient(135deg, var(--limits-preview) 0 2px, transparent 2px 4px); }
-.limits-panel .limits-recovery-segment { display: block; flex: none; height: 100%; box-shadow: inset -1px 0 var(--card); background: color-mix(in srgb, var(--limits-fill) var(--recovery-strength), var(--card)); }
+.limits-panel .limits-recovery-segment { display: block; flex: none; height: 100%; container: quota-segment / inline-size; background: color-mix(in srgb, var(--limits-fill) var(--recovery-strength), var(--card)); }
+@container quota-segment (min-width: 6px) {
+  .limits-panel .limits-recovery-segment:not(:last-child)::after { content: ""; display: block; height: 100%; box-shadow: inset -1px 0 var(--card); }
+}
 .limits-panel .limits-recovery-segment--unresolved { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--limits-fill) 40%, var(--card)) 0 3px, color-mix(in srgb, var(--limits-fill) 12%, var(--card)) 3px 6px); }
 .limits-panel .limits-reset { color: var(--muted-foreground); font-size: 11px; line-height: 1.6; font-variant-numeric: tabular-nums; margin-top: 5px; overflow-wrap: anywhere; }
 .limits-panel .limits-next-reset { line-height: 1.8; }
@@ -275,8 +278,13 @@ export const panelStyles = `
 }
 .limits-panel .limits-fable { margin-top: 12px; }
 .limits-panel .limits-forecast { margin: 3px 0; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
-.limits-panel .limits-forecast svg { display: block; height: 9px; overflow: visible; }
-.limits-panel .limits-forecast span { display: block; margin-left: clamp(0px, var(--brace-center) - 6em, 100% - 12em); width: min(12em, 100%); text-align: center; line-height: 1.6; }
+.limits-panel .limits-brace { container: quota-brace / inline-size; }
+.limits-panel .limits-brace svg { display: block; width: 100%; height: 9px; overflow: visible; }
+/* A narrow brace collapses into a vertical stroke. Keep the forecast text instead. */
+@container quota-brace (max-width: 24px) {
+  .limits-panel .limits-brace svg { display: none; }
+}
+.limits-panel .limits-forecast span { display: block; margin-left: clamp(0px, var(--brace-center) - 6em, 100% - 12em); width: min(12em, 100%); line-height: 1.6; }
 .limits-panel .limits-forecast strong { color: var(--foreground); font-weight: 600; }
 .limits-panel .limits-meter-track:has(.limits-meter-unknown) { display:flex; }
 .limits-panel .limits-meter-known { height:100%; flex-shrink:0; }

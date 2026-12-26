@@ -87,7 +87,7 @@ test("Claude full and compact views share one estimated weekly pool and keep acc
       assert.ok(root.getByText(`≈${value}%`));
       const schedule = root.getByRole("group", { name: "预计恢复 Fable 周额度" });
       assert.match(schedule.textContent!, /后 \+18\.2%$/u);
-      const brace = schedule.querySelector("svg")!;
+      const brace = schedule.querySelector("svg")!.parentElement!;
       assert.equal(parseFloat(brace.style.width).toFixed(1), "18.2");
       assert.equal(parseFloat(brace.style.marginLeft).toFixed(1), start);
     }
@@ -210,7 +210,7 @@ test("两种来源的池恢复分段直接显示时间和增量，切换模式�
     assert.equal(paintedPercent(weekly(), "striped").toFixed(1), "80.0");
     const schedule = group.getByRole("group", { name: "预计恢复周额度" });
     assert.equal(schedule.textContent, "24h 内 +80%");
-    const brace = schedule.querySelector("svg")!;
+    const brace = schedule.querySelector("svg")!.parentElement!;
     assert.equal(brace.style.width, "80%");
     assert.equal(brace.style.marginLeft, "20%");
     assert.match(schedule.title, /soon \+66.7 个百分点/u);
@@ -2006,7 +2006,7 @@ test("只有一批在未来 24 小时内恢复时，括号标注该批倒计时�
   assert.equal(paintedPercent(weekly, "striped"), 30);
   assert.equal(schedule.textContent, "5小时后 +30%");
   assert.match(schedule.title, /Demo 1 .*30 个百分点/u);
-  assert.equal(schedule.querySelector("svg")!.style.width, "30%");
+  assert.equal(schedule.querySelector("svg")!.parentElement!.style.width, "30%");
 });
 
 test("小窗跨来源优先排列 Claude、AGY、Codex，其余服务保留原顺序", async t => {
@@ -2074,6 +2074,49 @@ test("dragging service cards keeps the current details and remembers positions a
   const reopened = await mount(["Claude", "Cursor", "Codex", "Grok"]);
   try { assert.deepEqual(reopened.cards(), ["Codex", "Claude", "Cursor", "Grok"]); }
   finally { reopened.close(); }
+});
+
+test("small recoveries keep their label without a pinched brace or gaps in the fill", { skip: !process.env.CHROME_BIN, timeout: 30_000 }, async t => {
+  installTestPluginRuntime();
+  dom.window.localStorage.clear();
+  const app = await loadPluginApp(() => import("./app.js"));
+  const footer = app.experimentalSidebarFooterItems[0]!;
+  if (footer.kind !== "disclosure") throw new Error("Missing disclosure");
+  const now = Date.now();
+  const snapshot: AccountLimitsPanelSnapshot = { machines: [{ id: "demo", displayName: "Demo", source: "cliproxy", status: "connected", error: null,
+    providers: [{ id: "cliproxy-codex", displayName: "Codex", updatedAt: new Date(now).toISOString(),
+      usage: { status: "ok", planLabel: null, windows: [] },
+      accounts: [1, 1].map((usedPercent, index) => ({
+        key: String(index), label: `Demo ${index}`, weight: 1,
+        usage: { status: "ok", planLabel: "Pro", windows: [
+          { label: "Weekly limit", usedPercent, resetsAt: new Date(now + (5 + index) * 86_400_000).toISOString() },
+        ] },
+      })),
+    }] }] };
+  const compact = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
+  t.after(() => { compact.lifecycle.unmount(); resetLegacyPreferences(); });
+  const rows: string[] = [];
+  for (const mode of ["剩余", "已用"]) {
+    await act(async () => { compact.getByRole("button", { name: `小窗：${mode}` }).click(); });
+    const bar = await compact.findByRole("progressbar", { name: `7d ${mode}额度` });
+    const forecast = compact.getByRole("group", { name: "预计恢复周额度" });
+    assert.equal(bar.getAttribute("aria-valuenow"), mode === "剩余" ? "99" : "1");
+    rows.push(`<section class="limits-panel" style="width:300px;height:auto">${bar.outerHTML}${forecast.outerHTML}</section>`);
+  }
+  await withBrowser(`<style>${panelStyles}</style>${rows.join("")}`, async ({ evaluate }) => {
+    const result = await evaluate(`[...document.querySelectorAll("section")].map(row => {
+      const bar = row.querySelector('[role="progressbar"]');
+      const group = row.querySelector('[role="group"]');
+      const gap = group.querySelector("span").getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+      return {
+        text: group.innerText.includes("+0.5%"),
+        compact: gap >= 0 && gap < 6 && group.querySelector("svg").getClientRects().length === 0,
+        noDividers: [...bar.children].every(part => getComputedStyle(part).boxShadow === "none" &&
+          getComputedStyle(part, "::after").content === "none"),
+      };
+    })`);
+    assert.deepEqual(result, rows.map(() => ({ text: true, compact: true, noDividers: true })));
+  });
 });
 
 test("pool tracks distinguish current quota, forecast and empty space across themes and modes", { skip: !process.env.CHROME_BIN, timeout: 30_000 }, async t => {

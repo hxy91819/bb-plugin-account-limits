@@ -110,11 +110,14 @@ type Meter = ReturnType<typeof quotaMeter>;
 
 function RecoveryBrace({ forecast, label }: { forecast: NonNullable<Meter["forecast"]>; label: string }) {
   const { start, gain, time, detail } = forecast;
+  const center = start + gain / 2;
   return <div className="limits-forecast" role="group" aria-label={label} aria-description={detail} title={detail}>
-    <svg aria-hidden="true" viewBox="0 0 100 10" preserveAspectRatio="none" style={{ marginLeft: `${start}%`, width: `${gain}%` }}>
-      <path d="M0 0 Q0 4 7 4 H43 Q50 4 50 10 Q50 4 57 4 H93 Q100 4 100 0" fill="none" stroke="currentColor" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
-    </svg>
-    <span style={{ "--brace-center": `${start + gain / 2}%` } as CSSProperties}>{time} <strong>+{recoveryNumber(gain)}%</strong></span>
+    <div className="limits-brace" aria-hidden="true" style={{ marginLeft: `${start}%`, width: `${gain}%` }}>
+      <svg viewBox="0 0 100 10" preserveAspectRatio="none">
+        <path d="M0 0 Q0 4 7 4 H43 Q50 4 50 10 Q50 4 57 4 H93 Q100 4 100 0" fill="none" stroke="currentColor" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
+      </svg>
+    </div>
+    <span style={{ "--brace-center": `${center}%`, textAlign: center < 10 ? "left" : center > 90 ? "right" : "center" } as CSSProperties}>{time} <strong>+{recoveryNumber(gain)}%</strong></span>
   </div>;
 }
 
