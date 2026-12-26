@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties } from "react";
+import { DndContext, MouseSensor, TouchSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
 import { toast } from "sonner";
 import { definePluginApp, experimental_Icon as BbIcon, experimental_usePluginId, useBbNavigate, useSdk, useSettings } from "@get-bb/plugin-sdk/app";
 import type { AccountLimitsPanelSnapshot, FableWeekly, QuotaAccount, ProviderSnapshot, QuotaSourceId } from "./contract.js";
 import { aggregateCliproxyPool, groupAccountPools, isClaudeProvider, isFableWeek, normalizeCliproxyWindow, orderQuotaWindows, verifiedAccountPlan, type PoolWindow } from "./pool.js";
 import { AntigravityIcon, GrokIcon, ProviderBrandIcon, providerBrand } from "./provider-icons.js";
 import { createQuotaUiStore, createQuotaAlertTracker, visibleQuota, quotaProviderRefreshInput, compactServiceSummaries, compactServiceTypes, isCodexQuotaProvider, orderAccountsByReset, weeklyPaceAdvice, formatQuotaPercent, quotaWindowDisplayLabel, quotaWindowPeriod, poolCoverage, partialPoolPace, incompleteQuotaMessage, providerAccounts, type QuotaUiStore } from "./quota-presentation.js";
-import { useQuotaData, useQuotaPreference, useQuotaChoicePreference } from "./quota-ui.js";
+import { useServiceOrder, useQuotaData, useQuotaPreference, useQuotaChoicePreference } from "./quota-ui.js";
 import { panelStyles } from "./panel-styles.js";
 import { buildPoolRecovery, type PoolRecovery } from "./pool-recovery.js";
 import { buildWeeklyPace, isWeeklyBudget, type WeeklyPace } from "./weekly-pace.js";
@@ -630,6 +631,16 @@ function compactPriority(provider: PanelProvider) {
   return isCodexQuotaProvider(provider.id) ? 2 : 3;
 }
 
+function ServiceCard({ serviceKey, sortable, ...props }: ComponentPropsWithoutRef<"button"> & { serviceKey: string; sortable: boolean }) {
+  const drag = useDraggable({ id: serviceKey, disabled: !sortable });
+  const drop = useDroppable({ id: serviceKey });
+  const offset = drag.transform;
+  return <button type="button" {...props} {...drag.listeners} aria-describedby={sortable ? drag.attributes["aria-describedby"] : undefined}
+    ref={node => { drag.setNodeRef(node); drop.setNodeRef(node); }}
+    data-dragging={drag.isDragging || undefined} data-target={drop.isOver && !drag.isDragging ? true : undefined}
+    style={offset ? { transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` } : undefined} />;
+}
+
 function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void }) {
   const panelRef = useRef<HTMLElement>(null);
   usePanelStyles(panelRef);
@@ -677,7 +688,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
   const { values: displaySettings } = useSettings();
   const hideFreeAccounts = displaySettings?.hideFreeAccounts === true;
   const snapshot = useMemo(() => visibleQuota(rawSnapshot, hideFailures, hideFreeAccounts), [rawSnapshot, hideFailures, hideFreeAccounts]);
-  const entries = useMemo(() => snapshot?.machines.flatMap(machine => machine.providers.flatMap(provider =>
+  const services = useMemo(() => snapshot?.machines.flatMap(machine => machine.providers.flatMap(provider =>
     compactServiceTypes(provider).map(type => {
       const scopedProvider = { ...provider, accounts: [...type.accounts] };
       const allAccounts = providerAccounts(scopedProvider);
@@ -692,7 +703,16 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
         name: `${provider.displayName}${type.label ? ` · ${type.label.replace(/^Google AI /iu, "")}` : ""}`,
       };
     }))).sort((a, b) => compactPriority(a.provider) - compactPriority(b.provider)) ?? [], [snapshot, now]);
+  const { entries, move } = useServiceOrder(services);
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
+  );
   const active = entries.find(entry => entry.key === selected) ?? entries.find(entry => providerAccounts(entry.provider).some(account => account.usage.status === "ok")) ?? entries[0];
+  function reorder(from: string, to: string) {
+    if (active) setSelected(active.key);
+    move(from, to);
+  }
   const sourceErrors = !hideFailures && snapshot?.machines.filter(machine => machine.providers.length === 0 && machine.error).map(machine => <p key={`${machine.source}:${machine.id}`} className="limits-alert">{machine.displayName}：{machine.error}</p>);
   const panes = useMemo(() => entries.map(entry => {
     const orderedAccounts = view === "accounts"
@@ -736,6 +756,7 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
         <div className="limits-compact-options">
           <label><input type="checkbox" checked={hideFailures} onChange={event => setHideFailures(event.target.checked)} />隐藏失败</label>
           <ReminderCheckbox />
+          {entries.length > 1 && <small>长按或用鼠标拖动卡片排序</small>}
         </div>
       </details>
       <button type="button" className="limits-compact-action" aria-label="完整页面" title="打开完整页面" onClick={() => { navigate.toPluginPanel("account-limits"); dismiss(); }}><PanelIcon name="open" /></button>
@@ -750,46 +771,65 @@ function CompactQuota({ store, dismiss }: { store: QuotaUiStore; dismiss(): void
       <label className="limits-preference"><input type="checkbox" checked={view === "accounts"}
         onChange={event => setView(event.target.checked ? "accounts" : "pool")} />显示账号详情</label>
     </div>
-    {entries.length > 0 && <div className="limits-compact-services" aria-label="额度服务">
-      {entries.map(entry => {
-        const compactPrecision: 0 | 1 = entry.rawMetrics.length > 1 ? 0 : 1;
-        const metrics = entry.rawMetrics.map(metric => {
-          const value = metric.usedPercent === null ? null : quotaValue({ usedPercent: metric.usedPercent, partial: metric.partial, pace: metric.pace }, mode, compactPrecision);
-          return { ...metric, icon: quotaIconName(metric.label), percent: value?.formatted ?? null, tone: value?.tone ?? "unknown", modeLabel: value?.modeLabel };
-        });
-        const metricValue = (metric: typeof metrics[number]) => {
-          const value = metric.percent === null ? (metric.partial ? "未获取" : "—") : `${metric.percent}%`;
-          if (!metric.partial) return value;
-          return `${value}${metric.percent === null ? "" : "*"} · ${metric.reportingAccounts}/${metric.totalAccounts}`;
-        };
-        const summary = metrics.map(metric => `${metric.icon && metric.label.endsWith("周") ? metric.icon : metrics.length === 1 ? metric.fullLabel : metric.label}${metric.percent === null ? " —" : `${metric.modeLabel} ${metric.percent}%${metric.partial ? "*" : ""}`}`).join("，");
-        const detail = metrics.map(metric => {
-          const advice = metric.pace ? weeklyPaceAdvice(metric.pace) : null;
-          return `${metric.fullLabel}${advice ? ` · ${advice.label}${advice.prioritize ? `（${advice.reason}）` : ""}` : ""} · ${metric.detail}`;
-        }).join("；");
-        const overview = metrics.length > 2 || (metrics.length > 1 && metrics.some(metric => metric.partial));
-        const count = entry.accountCount > 1 && !metrics.some(metric => metric.partial) ? `${entry.accountCount} 个账号` : null;
-        const hasIcons = metrics.some(metric => metric.icon);
-        const stale = entry.provider.accounts.some(account => account.staleError);
-        return <button type="button" key={entry.key} className="limits-compact-service" data-overview={overview || undefined} data-stale={stale || undefined} data-tone={metrics.length === 1 ? metrics[0]!.tone : "normal"} aria-pressed={entry.key === active?.key}
-          aria-label={entry.name} aria-description={[count, summary, stale ? "含查询失败账号，沿用上次额度" : ""].filter(Boolean).join("，")}
-          title={`${entry.name} · ${entry.machine.displayName} · ${sourceNames[entry.machine.source ?? "cliproxy"]}${summary ? ` · ${summary}${entry.accountCount > 1 ? "（池汇总，各项分别统计）" : ""} · ${detail}` : ""}`}
-          onClick={() => setSelected(entry.key)}>
-          <span className="limits-compact-service-heading">
-            <ProviderMark id={entry.provider.id} name={entry.provider.displayName} />
-            <span className="limits-compact-service-name">{entry.tier ?? entry.service}</span>
-            {count && <span className="limits-compact-count" title={count}>{entry.accountCount}</span>}
-          </span>
-          {metrics.length > 1 || hasIcons ? <span className="limits-compact-service-metrics">
-            {metrics.map(metric => <span key={metric.key} className="limits-compact-service-metric" data-tone={metric.tone}
-              data-icon={metric.icon ?? undefined} title={metric.icon ?? undefined}>
-              {metric.icon ? <QuotaIcon name={metric.icon} /> : <span>{metric.label}</span>}
-              <strong className={metrics.length === 1 ? "limits-compact-service-value" : undefined}>{metricValue(metric)}</strong>
-            </span>)}
-          </span> : <span className="limits-compact-service-value">{metrics[0] ? metricValue(metrics[0]) : "—"}</span>}
-        </button>;
-      })}
-    </div>}
+    {entries.length > 0 && <DndContext sensors={sensors} collisionDetection={pointerWithin}
+      accessibility={{
+        screenReaderInstructions: { draggable: "按 Alt 加左右方向键调整额度卡片顺序" },
+        announcements: {
+          onDragStart: () => "开始调整额度卡片顺序",
+          onDragOver: ({ over }) => over ? `移至第 ${entries.findIndex(entry => entry.key === over.id) + 1} 位` : undefined,
+          onDragEnd: ({ over }) => over ? "已放下额度卡片" : "已取消排序",
+          onDragCancel: () => "已取消排序",
+        },
+      }}
+      onDragEnd={({ active, over }) => { if (over && over.id !== active.id) reorder(String(active.id), String(over.id)); }}>
+      <div className="limits-compact-services" aria-label="额度服务">
+        {entries.map((entry, index) => {
+          const compactPrecision: 0 | 1 = entry.rawMetrics.length > 1 ? 0 : 1;
+          const metrics = entry.rawMetrics.map(metric => {
+            const value = metric.usedPercent === null ? null : quotaValue({ usedPercent: metric.usedPercent, partial: metric.partial, pace: metric.pace }, mode, compactPrecision);
+            return { ...metric, icon: quotaIconName(metric.label), percent: value?.formatted ?? null, tone: value?.tone ?? "unknown", modeLabel: value?.modeLabel };
+          });
+          const metricValue = (metric: typeof metrics[number]) => {
+            const value = metric.percent === null ? (metric.partial ? "未获取" : "—") : `${metric.percent}%`;
+            if (!metric.partial) return value;
+            return `${value}${metric.percent === null ? "" : "*"} · ${metric.reportingAccounts}/${metric.totalAccounts}`;
+          };
+          const summary = metrics.map(metric => `${metric.icon && metric.label.endsWith("周") ? metric.icon : metrics.length === 1 ? metric.fullLabel : metric.label}${metric.percent === null ? " —" : `${metric.modeLabel} ${metric.percent}%${metric.partial ? "*" : ""}`}`).join("，");
+          const detail = metrics.map(metric => {
+            const advice = metric.pace ? weeklyPaceAdvice(metric.pace) : null;
+            return `${metric.fullLabel}${advice ? ` · ${advice.label}${advice.prioritize ? `（${advice.reason}）` : ""}` : ""} · ${metric.detail}`;
+          }).join("；");
+          const overview = metrics.length > 2 || (metrics.length > 1 && metrics.some(metric => metric.partial));
+          const count = entry.accountCount > 1 && !metrics.some(metric => metric.partial) ? `${entry.accountCount} 个账号` : null;
+          const hasIcons = metrics.some(metric => metric.icon);
+          const stale = entry.provider.accounts.some(account => account.staleError);
+          return <ServiceCard key={entry.key} serviceKey={entry.key} sortable={entries.length > 1} className="limits-compact-service" data-overview={overview || undefined} data-stale={stale || undefined} data-tone={metrics.length === 1 ? metrics[0]!.tone : "normal"} aria-pressed={entry.key === active?.key}
+            aria-label={entry.name} aria-description={[count, summary, stale ? "含查询失败账号，沿用上次额度" : ""].filter(Boolean).join("，")}
+            title={`${entry.name} · ${entry.machine.displayName} · ${sourceNames[entry.machine.source ?? "cliproxy"]}${summary ? ` · ${summary}${entry.accountCount > 1 ? "（池汇总，各项分别统计）" : ""} · ${detail}` : ""}`}
+            aria-keyshortcuts={entries.length > 1 ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
+            onKeyDown={event => {
+              if (entries.length < 2 || !event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+              event.preventDefault();
+              const target = entries[index + (event.key === "ArrowLeft" ? -1 : 1)];
+              if (target) reorder(entry.key, target.key);
+            }}
+            onClick={() => setSelected(entry.key)}>
+            <span className="limits-compact-service-heading">
+              <ProviderMark id={entry.provider.id} name={entry.provider.displayName} />
+              <span className="limits-compact-service-name">{entry.tier ?? entry.service}</span>
+              {count && <span className="limits-compact-count" title={count}>{entry.accountCount}</span>}
+            </span>
+            {metrics.length > 1 || hasIcons ? <span className="limits-compact-service-metrics">
+              {metrics.map(metric => <span key={metric.key} className="limits-compact-service-metric" data-tone={metric.tone}
+                data-icon={metric.icon ?? undefined} title={metric.icon ?? undefined}>
+                {metric.icon ? <QuotaIcon name={metric.icon} /> : <span>{metric.label}</span>}
+                <strong className={metrics.length === 1 ? "limits-compact-service-value" : undefined}>{metricValue(metric)}</strong>
+              </span>)}
+            </span> : <span className="limits-compact-service-value">{metrics[0] ? metricValue(metrics[0]) : "—"}</span>}
+          </ServiceCard>;
+        })}
+      </div>
+    </DndContext>}
     <div className="limits-compact-body">
       {panes.map(pane => <div key={pane.key} className="limits-compact-pane" aria-hidden={pane.key !== active?.key}>
         {pane.content}

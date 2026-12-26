@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
 import { act, useLayoutEffect, useState } from "react";
-import { within } from "@testing-library/react";
+import { fireEvent, within } from "@testing-library/react";
 import { installTestPluginRuntime, loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { accountLimitsReadInputSchema, type AccountLimitsPanelSnapshot } from "./contract.js";
 import { createQuotaReader } from "./sources.js";
@@ -2030,6 +2030,50 @@ test("小窗跨来源优先排列 Claude、AGY、Codex，其余服务保留原�
   assert.equal(claude.getAttribute("aria-pressed"), "true");
   assert.deepEqual(within(slot.getByLabelText("额度服务")).getAllByRole("button").map(button => button.getAttribute("aria-label")),
     ["Claude", "AGY", "Codex", "Cursor", "Grok"]);
+});
+
+test("dragging service cards keeps the current details and remembers positions across hidden services and reloads", async t => {
+  installTestPluginRuntime();
+  dom.window.localStorage.clear();
+  dom.window.localStorage.setItem("account-limits.service-order", "invalid");
+  t.after(() => dom.window.localStorage.clear());
+  const app = await loadPluginApp(() => import("./app.js"));
+  const footer = app.experimentalSidebarFooterItems[0]!;
+  if (footer.kind !== "disclosure") throw new Error("Missing compact panel");
+  const mount = async (names: string[]) => {
+    const snapshot: AccountLimitsPanelSnapshot = { machines: [{ id: "demo", source: "bb-providers", displayName: "Demo",
+      status: "connected", error: null, providers: names.map(displayName => ({
+        id: displayName.toLowerCase(), displayName, accounts: [], updatedAt: null,
+        usage: { status: "ok", planLabel: null, windows: [{ accountLabel: null, label: "Weekly limit", usedPercent: 10, resetsAt: null }] },
+      })) }] };
+    const slot = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
+    const grid = within(await slot.findByLabelText("额度服务"));
+    const cards = () => grid.getAllByRole("button").map(button => button.getAttribute("aria-label"));
+    return { grid, cards, close: () => slot.lifecycle.unmount() };
+  };
+  const first = await mount(["Claude", "Codex", "Cursor"]);
+  try {
+    assert.deepEqual(first.cards(), ["Claude", "Codex", "Cursor"]);
+    first.grid.getAllByRole("button").forEach((card, index) => {
+      card.getBoundingClientRect = () => new dom.window.DOMRect(index * 100, 0, 100, 64);
+    });
+    const cursor = first.grid.getByRole("button", { name: "Cursor" });
+    await act(async () => { fireEvent.mouseDown(cursor, { clientX: 250, clientY: 30 }); });
+    await act(async () => { fireEvent.mouseMove(document, { clientX: 230, clientY: 30 }); });
+    await act(async () => { fireEvent.mouseMove(document, { clientX: 50, clientY: 30 }); });
+    await act(async () => { fireEvent.mouseUp(document, { clientX: 50, clientY: 30 }); });
+    assert.deepEqual(first.cards(), ["Cursor", "Claude", "Codex"]);
+    assert.equal(first.grid.getByRole("button", { pressed: true }).getAttribute("aria-label"), "Claude");
+  } finally { first.close(); }
+  const filtered = await mount(["Codex", "Cursor"]);
+  try {
+    assert.deepEqual(filtered.cards(), ["Cursor", "Codex"]);
+    await act(async () => { fireEvent.keyDown(filtered.grid.getByRole("button", { name: "Codex" }), { key: "ArrowLeft", altKey: true }); });
+    assert.deepEqual(filtered.cards(), ["Codex", "Cursor"]);
+  } finally { filtered.close(); }
+  const reopened = await mount(["Claude", "Cursor", "Codex", "Grok"]);
+  try { assert.deepEqual(reopened.cards(), ["Codex", "Claude", "Cursor", "Grok"]); }
+  finally { reopened.close(); }
 });
 
 test("pool tracks distinguish current quota, forecast and empty space across themes and modes", { skip: !process.env.CHROME_BIN, timeout: 30_000 }, async t => {

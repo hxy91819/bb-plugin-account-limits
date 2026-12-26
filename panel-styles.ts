@@ -210,6 +210,10 @@ export const panelStyles = `
   .limits-compact .limits-compact-services:has(> :nth-child(4):last-child):not(:has([data-overview])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .limits-compact .limits-compact-service { display: grid; grid-template-rows: 16px minmax(18px, 1fr); justify-items: stretch; align-items: center; gap: 4px; min-width: 0; padding: 7px 1px; border: 1px solid transparent; border-radius: 6px; font: inherit; text-align: center; background: transparent; color: var(--muted-foreground); }
+.limits-compact .limits-compact-service { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.limits-compact .limits-compact-service img { -webkit-user-drag: none; }
+.limits-compact .limits-compact-service[data-dragging] { z-index: 1; cursor: grabbing; background: var(--background); box-shadow: 0 3px 10px var(--border); opacity: .85; }
+.limits-compact .limits-compact-service[data-target] { outline: 2px dashed var(--primary); }
 .limits-compact .limits-compact-service-heading { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; }
 .limits-compact .limits-compact-service-heading .limits-mark-icon { display: block; width: 14px; height: 14px; flex: none; object-fit: contain; }
 .limits-compact .limits-compact-service-heading .limits-mark-letter { width: 14px; font-size: 12px; line-height: 14px; }

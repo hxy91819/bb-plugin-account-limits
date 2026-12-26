@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useEffect, useSyncExternalStore } from "react";
 import { useRpc } from "@get-bb/plugin-sdk/app";
 import type { accountLimitsPanelRpcContract, AccountLimitsReadInput } from "./contract.js";
 import type { QuotaUiStore } from "./quota-presentation.js";
@@ -42,4 +42,33 @@ export function useQuotaData(store: QuotaUiStore) {
   const refresh = useCallback((input: AccountLimitsReadInput = {}) => store.refresh(value => rpc.call("readAccountLimits", value), input), [store, rpc]);
   useEffect(() => { if (!store.getSnapshot().snapshot) void refresh(); }, [store, refresh]);
   return { ...state, refresh };
+}
+
+/** Keep hidden services in their saved slots while reordering the visible cards. */
+export function useServiceOrder<T extends { key: string }>(services: readonly T[]) {
+  const [saved, save] = useStoredQuotaPreference("service-order", "[]");
+  const order = useMemo(() => {
+    try {
+      const keys: unknown = JSON.parse(saved);
+      if (Array.isArray(keys)) return [...new Set(keys.filter((key): key is string => typeof key === "string"))];
+    } catch { /* Invalid browser preference. Use the default order. */ }
+    return [];
+  }, [saved]);
+  const entries = useMemo(() => {
+    const rank = new Map(order.map((key, index) => [key, index]));
+    return [...services].sort((a, b) => (rank.get(a.key) ?? order.length) - (rank.get(b.key) ?? order.length));
+  }, [services, order]);
+  function move(from: string, to: string) {
+    const keys = entries.map(entry => entry.key);
+    const start = keys.indexOf(from);
+    const end = keys.indexOf(to);
+    if (start < 0 || end < 0 || start === end) return;
+    const visible = new Set(keys);
+    keys.splice(start, 1);
+    keys.splice(end, 0, from);
+    let index = 0;
+    const next = order.map(key => visible.has(key) ? keys[index++]! : key);
+    save(JSON.stringify([...next, ...keys.slice(index)]));
+  }
+  return { entries, move };
 }
