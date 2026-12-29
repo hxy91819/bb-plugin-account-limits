@@ -635,3 +635,34 @@ test("Claude preserves the actual scoped model and precise utilization without t
     ["Weekly limit", 80.3], ["Weekly Opus limit", 98], ["Weekly Fable limit", 33.1],
   ]);
 });
+
+test("overlapping Claude and Grok reads share three request slots through body consumption", async t => {
+  let active = 0, peak = 0, calls = 0;
+  t.mock.method(globalThis, "fetch", async (_input: string, init: RequestInit) => {
+    calls++;
+    peak = Math.max(peak, ++active);
+    const { url, auth_index } = JSON.parse(String(init.body));
+    const body = auth_index === "grok"
+      ? { config: { currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", end: "2026-09-12T06:53:49Z" }, creditUsagePercent: 7 } }
+      : url.endsWith("/profile") ? { organization: { organization_type: "claude_pro" } }
+      : { limits: [{ kind: "weekly_all", percent: 12, resets_at: "2026-11-05T10:00:00Z" }] };
+    return new Response(new ReadableStream({
+      start(controller) {
+        setImmediate(() => {
+          active--;
+          controller.enqueue(new TextEncoder().encode(JSON.stringify({ status_code: 200, body })));
+          controller.close();
+        });
+      },
+    }));
+  });
+  const claude = Array.from({ length: 6 }, (_, i) => ({ provider: "claude", authIndex: String(i) }));
+  const grok = [{ provider: "xai", authIndex: "grok" }];
+  const results = await Promise.all([claude, grok].map(accounts => readCliproxyProviderAccountUsages(accounts, {
+    managementBaseUrl: "http://cliproxy.test/v0/management",
+    authFiles: { files: accounts.map(a => ({ provider: a.provider, auth_index: a.authIndex })) },
+  })));
+  assert.equal(peak, 3);
+  assert.equal(calls, 13);
+  for (const { result } of results.flat()) assert.ok(result.supported && result.usage.status === "ok");
+});

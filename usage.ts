@@ -512,16 +512,36 @@ export function normalizeCliproxyCachedUsage(raw: unknown, account: CliproxyUsag
   } };
 }
 
-async function readJson(response: Response): Promise<unknown> {
-  try { return await response.json(); } catch { return null; }
-}
+// Share slots across providers and overlapping refreshes in this host process.
+const CLIPROXY_REQUEST_CONCURRENCY = 3;
+const waitingRequests: Array<() => void> = [];
+let activeRequests = 0;
 
 async function fetchCliproxy(
   input: string,
   init: RequestInit,
   signal: AbortSignal | undefined,
   timeoutMs: number,
-): Promise<Response> {
+) {
+  if (signal?.aborted) throw new Error("cliproxy-query-cancelled");
+  if (activeRequests < CLIPROXY_REQUEST_CONCURRENCY) activeRequests++;
+  else await new Promise<void>(resolve => waitingRequests.push(resolve));
+  try {
+    return await requestCliproxyJson(input, init, signal, timeoutMs);
+  } finally {
+    // Hand the slot directly to the oldest waiter, even on timeout or failure.
+    const next = waitingRequests.shift();
+    if (next) next();
+    else activeRequests--;
+  }
+}
+
+async function requestCliproxyJson(
+  input: string,
+  init: RequestInit,
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+): Promise<{ ok: boolean; status: number; body: unknown }> {
   if (signal?.aborted) throw new Error("cliproxy-query-cancelled");
   const controller = new AbortController();
   let timedOut = false;
@@ -529,7 +549,12 @@ async function fetchCliproxy(
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
   try {
-    return await fetch(input, { ...init, signal: controller.signal });
+    const response = await fetch(input, { ...init, signal: controller.signal });
+    const body: unknown = await response.json().catch(error => {
+      if (controller.signal.aborted) throw error;
+      return null;
+    });
+    return { ok: response.ok, status: response.status, body };
   } catch (error) {
     if (timedOut) throw new Error("cliproxy-query-timed-out");
     throw error;
@@ -562,7 +587,7 @@ async function callCliproxyApi(
       ...request,
     }),
   }, signal, timeoutMs);
-  const envelope = asRecord(await readJson(response));
+  const envelope = asRecord(response.body);
   const status = typeof envelope?.status_code === "number" ? envelope.status_code : response.status;
   const body = typeof envelope?.body === "string" ? (() => { try { return JSON.parse(envelope.body); } catch { return null; } })() : envelope?.body;
   return { status, body };
@@ -854,7 +879,7 @@ async function readCliproxyAuthFiles(options: CliproxyUsageOptions): Promise<unk
     headers: managementHeaders(options.managementKey),
   }, options.signal, options.timeoutMs ?? 20_000);
   if (!response.ok) throw new Error(`cliproxy-credential-query-${response.status}`);
-  return readJson(response);
+  return response.body;
 }
 
 export function cliproxyQueryError(error: unknown, signal: AbortSignal | undefined): ProviderUsageResult {
