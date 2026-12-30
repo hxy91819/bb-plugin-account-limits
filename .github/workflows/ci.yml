@@ -20,7 +20,13 @@ jobs:
       - run: npm audit --audit-level=low
       - run: |
           chrome="$(command -v google-chrome)"
-          CHROME_BIN="$chrome" npm run check
+          METER_SHEET="$RUNNER_TEMP/quota-meter-states.png" CHROME_BIN="$chrome" npm run check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: quota-meter-states
+          path: ${{ runner.temp }}/quota-meter-states.png
+          if-no-files-found: warn
       - run: npm install --global bb-app@0.46.1
       - run: npm run build
       - run: npm run package

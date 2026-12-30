@@ -134,14 +134,23 @@ function QuotaTrack({ meter, label, forecastLabel = "预计恢复周额度", val
 }) {
   const { percent, coverage, segments, forecast } = meter;
   const fill = <div className="limits-meter-fill" style={{ width: `${percent}%` }} />;
+  const part = (segment: NonNullable<Meter["segments"]>[number]) => <span key={segment.key} className={segmentClasses[segment.kind]} aria-hidden="true" title={segment.title}
+    style={{ width: `${segment.percent}%`, "--recovery-strength": segment.strength === undefined ? undefined : `${segment.strength}%` } as CSSProperties} />;
+  // Adjacent forecast batches share one painted surface, so several small batches do not break the hatching.
+  const previews = segments?.filter(segment => segment.kind === "preview") ?? [];
+  const previewStart = previews.length ? segments!.indexOf(previews[0]!) : segments?.length ?? 0;
+  const previewPercent = previews.reduce((sum, segment) => sum + segment.percent, 0);
   return <>
     <div className={`limits-meter-track${segments ? " limits-meter-track--recovery" : ""}`} role="progressbar"
       aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
       aria-valuetext={valueText} aria-description={description} title={title}>
       {coverage !== null
         ? <><div className="limits-meter-known" style={{ width: `${coverage}%` }}>{fill}</div><span className="limits-meter-unknown" style={{ width: `${100 - coverage}%` }} title="额度未知" /></>
-        : segments ? segments.map(segment => <span key={segment.key} className={segmentClasses[segment.kind]} aria-hidden="true" title={segment.title}
-          style={{ width: `${segment.percent}%`, "--recovery-strength": segment.strength === undefined ? undefined : `${segment.strength}%` } as CSSProperties} />) : fill}
+        : segments ? <>{segments.slice(0, previewStart).map(part)}
+          {previews.length > 0 && <span className={segmentClasses.preview} aria-hidden="true" style={{ width: `${previewPercent}%` }}>
+            {previews.map(segment => <span key={segment.key} title={segment.title} style={{ width: `${100 * segment.percent / previewPercent}%` }} />)}
+          </span>}
+          {segments.slice(previewStart + previews.length).map(part)}</> : fill}
     </div>
     {forecast && <RecoveryBrace forecast={forecast} label={forecastLabel} />}
   </>;

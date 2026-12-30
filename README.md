@@ -119,6 +119,8 @@ Tests use fictional accounts and offline HTTP fixtures. See [architecture](docs/
 
 CI runs Chromium checks for compact scrolling and quota visibility. The quota checks sample rendered pixels in both panels, in used and remaining modes, across light, dark and low-contrast themes. Run them locally with `CHROME_BIN=/path/to/chrome npm run check`. With no `CHROME_BIN`, the Node suite skips the browser checks.
 
+`meter-matrix.test.tsx` draws each quota state in used and remaining modes at three widths and 3x density, then checks the painted bars. Set `METER_SHEET=/path/to/sheet.png` to save the overview image; CI attaches it as `quota-meter-states`. When a meter looks wrong, add its numbers to the `cases` list and see the test fail before changing the drawing.
+
 The project is extracted from the owner's earlier account-limits tool. The same `account-limits` ID preserves the existing local cache and display preferences. Optional ACP agent launchers from that tool are intentionally outside this standalone quota dashboard; configure agents separately before upgrading if you used those launchers.
 
 MIT licensed; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).

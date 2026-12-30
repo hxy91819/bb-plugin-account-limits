@@ -94,7 +94,13 @@ export const panelStyles = `
 .limits-panel .limits-meter[data-tone=critical] { --limits-fill: var(--destructive); }
 .limits-panel .limits-meter[data-tone=critical] .limits-meter-number { color: var(--limits-danger-text); }
 .limits-panel .limits-meter-track--recovery { display: flex; }
-.limits-panel .limits-recovery-preview { background-image: repeating-linear-gradient(135deg, var(--limits-preview) 0 2px, transparent 2px 4px); }
+/* Square joins, as in used mode: a rounded cap leaves a notch before the next segment. */
+.limits-panel .limits-meter-track--recovery > .limits-meter-fill { flex: none; border-radius: 0; }
+.limits-panel .limits-recovery-preview { position: relative; display: flex; flex: none; height: 100%; container: quota-preview / inline-size; background-image: repeating-linear-gradient(135deg, var(--limits-preview) 0 2px, transparent 2px 4px); }
+/* Hatching needs two full stripes to read as a pattern; below that, use one solid tint. */
+@container quota-preview (max-width: 12px) {
+  .limits-panel .limits-recovery-preview::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: color-mix(in oklab, var(--foreground) 45%, var(--card)); }
+}
 .limits-panel .limits-recovery-segment { display: block; flex: none; height: 100%; container: quota-segment / inline-size; background: color-mix(in srgb, var(--limits-fill) var(--recovery-strength), var(--card)); }
 @container quota-segment (min-width: 6px) {
   .limits-panel .limits-recovery-segment:not(:last-child)::after { content: ""; display: block; height: 100%; box-shadow: inset -1px 0 var(--card); }

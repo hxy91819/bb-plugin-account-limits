@@ -8,12 +8,12 @@ import { pathToFileURL } from "node:url";
 export async function withBrowser(html: string, run: (page: {
   evaluate(expression: string): Promise<unknown>;
   screenshot(): Promise<string>;
-}) => Promise<void>) {
+}) => Promise<void>, { scale = 1, width = 1024, height = 768 } = {}) {
   const chrome = process.env.CHROME_BIN;
   assert.ok(chrome);
   const directory = await mkdtemp(join(tmpdir(), "quota-browser-"));
   const browser = spawn(chrome, [
-    "--headless", "--window-size=1024,768", "--no-sandbox", "--disable-gpu", "--disable-background-networking",
+    "--headless", `--window-size=${width},${height}`, `--force-device-scale-factor=${scale}`, "--no-sandbox", "--disable-gpu", "--disable-background-networking",
     "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0",
     `--user-data-dir=${join(directory, "profile")}`, "about:blank",
   ], { stdio: ["ignore", "ignore", "pipe"] });

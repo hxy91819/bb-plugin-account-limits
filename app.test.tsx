@@ -204,7 +204,12 @@ test("两种来源的池恢复分段直接显示时间和增量，切换模式�
     assert.equal(slot.queryByRole("dialog", { hidden: true }), null);
     assert.ok(group.getByTitle(/预计恢复 66.7 个百分点 · 预计剩余 86.7%/u));
     assert.ok(group.getByTitle(/预计恢复 13.3 个百分点 · 预计剩余 100%/u));
-    const widths = () => Array.from(weekly().querySelectorAll<HTMLElement>("[title]"), segment => Number(parseFloat(segment.style.width).toFixed(1)));
+    // Forecast batches sit inside one shared surface, so scale them back to the whole track.
+    const widths = () => Array.from(weekly().querySelectorAll<HTMLElement>("[title]"), segment => {
+      const parent = segment.parentElement!;
+      const share = parent === weekly() ? 1 : parseFloat(parent.style.width) / 100;
+      return Number((parseFloat(segment.style.width) * share).toFixed(1));
+    });
     assert.deepEqual(widths(), [20, 66.7, 13.3]);
     assert.equal(paintedPercent(weekly()), 20);
     assert.equal(paintedPercent(weekly(), "striped").toFixed(1), "80.0");
