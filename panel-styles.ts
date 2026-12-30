@@ -189,7 +189,9 @@ export const panelStyles = `
   /* BB's sidebar disclosure owns the capped scroll viewport. Nesting another
      scroll container here interrupts wheel/touch scrolling between the two. */
   height: auto; max-height: none; min-width: 0; overflow: visible; container: compact-limits / inline-size;
-  color: var(--sidebar-foreground, var(--foreground)); background: var(--sidebar, var(--background));
+  /* The disclosure also paints the surface: with several services this box is
+     capped at 50svh, so its own background would end mid-scroll. */
+  color: var(--sidebar-foreground, var(--foreground)); background: transparent;
   font-size: 12px; line-height: 1.5;
 }
 .limits-compact .limits-compact-head { display: flex; align-items: center; gap: 2px; padding: 10px 10px 8px; }

@@ -49,3 +49,35 @@ test("compact content has one continuous host-owned scroll viewport", { skip: !c
     }
   });
 });
+
+// A multi-service panel is capped at 50svh while long account lists overflow it,
+// so a panel-owned background would stop partway down the scrolled content.
+test("scrolled compact content keeps one background colour from top to bottom", { skip: !chrome, timeout: 30_000 }, async () => {
+  const html = `<style>body{margin:0;background:#20242f}${panelStyles}</style>
+    <div id="host" style="--sidebar:#20242f;display:flex;flex-direction:column;width:312px;max-height:50svh;overflow:auto;background:#303030">
+      <section class="limits-panel limits-compact" data-multiple>
+        <header class="limits-compact-head">Account quotas</header>
+        <div class="limits-compact-body"><div class="limits-compact-pane"><div style="height:1200px"></div></div></div>
+      </section>
+    </div>`;
+  await withBrowser(html, async ({ evaluate, screenshot }) => {
+    for (const position of ["0", "host.clientHeight / 2", "host.scrollHeight"]) {
+      const scrolled = await evaluate(`(() => { const host = document.getElementById("host"); host.scrollTop = ${position}; return host.scrollHeight > host.clientHeight * 2; })()`);
+      assert.equal(scrolled, true, "The fixture must overflow the capped panel");
+      const png = await screenshot();
+      const colours = await evaluate(`(async () => {
+        const img = new Image();
+        img.src = "data:image/png;base64,${png}";
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const height = document.getElementById("host").clientHeight;
+        return [...new Set(Array.from({ length: height - 4 }, (_, y) => ctx.getImageData(4, y + 2, 1, 1).data.join()))];
+      })()`) as string[];
+      assert.equal(colours.length, 1, `scrollTop ${position}: ${colours.join(" | ")}`);
+    }
+  });
+});

@@ -1,5 +1,7 @@
 # Changelog
 
+- Keep one background colour while scrolling long account lists in the compact sidebar panel.
+
 - Keep a Codex profile in its pool when its quota query fails: reuse the last reading unchanged and mark it with a dashed outline.
 
 - Pool verified native Codex profiles per machine, deduplicate issuer account identities, preserve independent profiles beside Account Pooler, and expose matching CLI/RPC aggregation.
