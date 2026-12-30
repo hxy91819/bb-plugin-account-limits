@@ -32,6 +32,13 @@ const cases: Case[] = [
   { name: "unused", accounts: [[0, 120], [0, 144]], used: 0, gain: null },
   { name: "partial coverage", accounts: [[30, 120], [null, null]], used: 30, gain: null },
 ];
+/** Used mode runs from unknown resets, through the latest batch, to the next one. Derived from the inputs, not the DOM. */
+function usedBatches({ accounts }: Case) {
+  const batches = new Map<number, number>();
+  for (const [used, hours] of accounts) if (used) batches.set(hours ?? Infinity, (batches.get(hours ?? Infinity) ?? 0) + used / accounts.length);
+  let end = 0;
+  return [...batches].sort(([a], [b]) => b - a).map(([hours, percent]) => ({ unknown: hours === Infinity, start: end, end: end += percent }));
+}
 const modes = ["已用", "剩余"] as const;
 const widths = [220, 290, 420];
 const scale = 3;
@@ -76,7 +83,7 @@ test("used and remaining meters both draw every quota state cleanly", { skip: !p
     const png = await screenshot();
     if (process.env.METER_SHEET) await writeFile(process.env.METER_SHEET, Buffer.from(png, "base64"));
     const problems = await evaluate(`(async () => {
-      const cases = ${JSON.stringify(cases)}, scale = ${scale}, problems = [];
+      const cases = ${JSON.stringify(cases.map(item => ({ ...item, batches: usedBatches(item) })))}, scale = ${scale}, problems = [];
       const img = new Image();
       img.src = "data:image/png;base64,${png}";
       await img.decode();
@@ -87,7 +94,7 @@ test("used and remaining meters both draw every quota state cleanly", { skip: !p
       const distance = (a, b) => Math.max(...[0, 1, 2].map(i => Math.abs(a[i] - b[i])));
       const texts = {};
       for (const cell of document.querySelectorAll(".cell")) {
-        const { used, gain, name } = cases[cell.dataset.case], mode = cell.dataset.mode, remaining = mode === "剩余";
+        const { used, gain, name, batches } = cases[cell.dataset.case], mode = cell.dataset.mode, remaining = mode === "剩余";
         const report = message => problems.push([name, mode, cell.dataset.width + "px", message].join(" | "));
         const bar = cell.querySelector('[role="progressbar"]'), rect = bar.getBoundingClientRect();
         if (rect.bottom * scale > img.height) { report("outside the screenshot"); continue; }
@@ -117,6 +124,23 @@ test("used and remaining meters both draw every quota state cleanly", { skip: !p
         const inner = span(start, end), area = inner.length ? inner : [x((start + end) / 2)], narrow = (end - start) * rect.width / 100 < 12;
         const colours = area.flatMap(i => lines.map(y => pixel(i, y)));
         if (!remaining && empty && (distance(pixel(x(used) - 3, lines[1]), empty) < 15 || distance(pixel(x(used) + 3, lines[1]), empty) > 6)) report("used quota ends at the wrong place");
+        if (!remaining) {
+          const all = [.12, .3, .5, .7, .88].map(y => Math.floor((rect.top + rect.height * y) * scale));
+          let previous = null;
+          for (const [index, batch] of batches.entries()) {
+            const label = "batch " + (index + 1), wide = (batch.end - batch.start) * rect.width / 100 >= 6;
+            const middle = pixel(x((batch.start + batch.end) / 2), lines[1]);
+            // Skip the track's own rounded ends and the 1px divider that closes a wide batch.
+            const xs = span(batch.start, batch.end).filter(i => i > x(0) + 6 && i < x(100) - 6 && i < x(batch.end) - scale - 1);
+            const spread = Math.max(0, ...xs.flatMap(i => all.map(y => distance(pixel(i, y), middle))));
+            if (!batch.unknown && spread > 6) report(label + " is not one clean block");
+            if (batch.unknown && spread < 15) report(label + " with unknown reset lost its hatching");
+            const last = index === batches.length - 1;
+            if (wide && !last && !batch.unknown && lines.some(y => distance(pixel(x(batch.end) - scale / 2, y), middle) < 15)) report(label + " has no divider");
+            if (previous && !batch.unknown && distance(previous, middle) < 15) report(label + " looks like the batch before it");
+            previous = batch.unknown ? null : middle;
+          }
+        }
         if (remaining) {
           const solid = span(0, start).filter(i => i > x(0) + 6);
           if (solid.length) {
@@ -129,7 +153,7 @@ test("used and remaining meters both draw every quota state cleanly", { skip: !p
           }
         }
         const spread = Math.max(...colours.map(c => distance(c, colours[0])));
-        // Used mode shades each batch separately, so only remaining mode must be uniform here.
+        // Used mode shades each batch separately, checked above, so only remaining mode must be uniform here.
         if (remaining && narrow && spread > 6) report("forecast is drawn as fragments");
         if (remaining && !narrow && spread < 15) report("wide forecast lost its hatching");
         if (empty && Math.max(...colours.map(c => distance(c, empty))) < 15) report("forecast is invisible");
