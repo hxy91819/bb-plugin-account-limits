@@ -36,7 +36,7 @@ export function buildNextWeeklyReset(
       ? account.usage.windows.find(window => (window.id ?? normalizeCliproxyWindow(window.label).id) === windowId)
       : undefined;
     const time = window?.resetsAt ? Date.parse(window.resetsAt) : NaN;
-    if (!window || !isWeeklyBudget(window.label) || !Number.isFinite(time)) {
+    if (!window || !isWeeklyBudget(window.label) || !Number.isFinite(time) || (account.staleError && time <= now)) {
       unknownAccounts += 1;
       continue;
     }

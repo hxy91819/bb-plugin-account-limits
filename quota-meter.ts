@@ -1,16 +1,57 @@
 import type { PoolRecoveryStep } from "./contract.js";
-import type { PoolRecovery } from "./pool-recovery.js";
+import { normalizeCliproxyWindow, type PoolAccount } from "./pool.js";
 import { formatQuotaPercent, quotaPercentLabels, quotaTone } from "./quota-presentation.js";
 import type { WeeklyPace } from "./weekly-pace.js";
 
 export type DisplayMode = "remaining" | "used";
 
-type Observation = { usedPercent: number; partial?: boolean; pace?: WeeklyPace | null };
+export interface PoolMeterAccount {
+  key: string;
+  label: string;
+  weight: number;
+  usedPercent: number;
+  resetsAt: string | null;
+  stale: boolean;
+}
 
-export function quotaValue(observation: Observation, mode: DisplayMode, precision: 0 | 1) {
-  const used = Math.max(0, Math.min(100, observation.usedPercent));
+export interface MeterSegment {
+  key: string;
+  label: string;
+  percent: number;
+  strength: number;
+  stale: boolean;
+  title: string;
+}
+
+export interface NextRecovery {
+  resetsAt: string;
+  timeText: string;
+  gainPercent: number;
+  gainFormatted: string;
+  accountKeys: readonly string[];
+  detail: string;
+}
+
+type Observation = {
+  usedPercent: number;
+  partial?: boolean;
+  pace?: WeeklyPace | null;
+  accounts?: readonly PoolMeterAccount[];
+  recoverySteps?: readonly PoolRecoveryStep[];
+};
+
+const clampPercent = (value: number) => Math.max(0, Math.min(100, value));
+
+/** Shared symmetric projection: used and remaining follow one geometry and segment model. */
+export function metricOf(usedPercent: number, mode: DisplayMode): number {
+  const used = clampPercent(usedPercent);
+  return mode === "used" ? used : 100 - used;
+}
+
+export function quotaValue(observation: Pick<Observation, "usedPercent" | "partial" | "pace">, mode: DisplayMode, precision: 0 | 1) {
+  const used = clampPercent(observation.usedPercent);
   const remaining = 100 - used;
-  const percent = mode === "used" ? used : remaining;
+  const percent = metricOf(used, mode);
   const formatted = quotaPercentLabels(used, precision)[mode];
   return {
     percent, formatted, remaining,
@@ -18,15 +59,6 @@ export function quotaValue(observation: Observation, mode: DisplayMode, precisio
     tone: quotaTone(observation.partial ? null : used, observation.pace),
   };
 }
-
-type Schedule = Pick<PoolRecovery, "steps" | "overduePercent" | "unknownPercent">;
-type Segment = {
-  key: string;
-  percent: number;
-  title: string;
-  kind: "current" | "future" | "unresolved" | "preview" | "empty";
-  strength?: number;
-};
 
 export function compactReset(value: string | null, now: number): string {
   const resetAt = value ? Date.parse(value) : NaN;
@@ -42,54 +74,118 @@ export function compactReset(value: string | null, now: number): string {
   return `还剩 ${duration}重置`;
 }
 
-function recoveryNumber(value: number): string {
-  return formatQuotaPercent(value, 1);
+function recoveryTimeText(resetsAt: string, now: number): string {
+  return compactReset(resetsAt, now)
+    .replace(/^还剩 /u, "")
+    .replace(/ 0 小时重置$/u, "重置")
+    .replace(/ 0 分钟重置$/u, "重置")
+    .replace(/重置$/u, "后")
+    .replaceAll(" ", "");
 }
 
-function recoveryStrength(index: number, count: number): number {
-  return 100 - 60 * index / Math.max(1, count - 1);
+function segmentStrength(index: number, count: number): number {
+  return count <= 1 ? 100 : Math.round(100 - (55 * index) / (count - 1));
 }
 
-function recoveryDetail(step: PoolRecoveryStep) {
-  return step.contributions.map(item => `${item.label} +${recoveryNumber(item.gainPercent)} 个百分点`).join("、");
+/** Order reporting accounts by soonest upcoming reset first, then overdue, then unknown. */
+export function buildPoolMeterAccounts(accounts: readonly PoolAccount[], windowId: string, now: number): PoolMeterAccount[] {
+  const rows = accounts.flatMap(account => {
+    if (account.usage.status !== "ok" || (account.poolWindowIds && !account.poolWindowIds.includes(windowId))) return [];
+    const window = account.usage.windows.find(candidate => (candidate.id ?? normalizeCliproxyWindow(candidate.label).id) === windowId);
+    if (!window) return [];
+    const weight = Number.isFinite(account.weight) && account.weight > 0 ? account.weight : 1;
+    const parsed = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
+    const rank = !Number.isFinite(parsed) ? 2 : parsed > now ? 0 : 1;
+    return [{
+      rank,
+      time: Number.isFinite(parsed) ? parsed : Infinity,
+      item: {
+        key: account.key,
+        label: account.label,
+        weight,
+        usedPercent: clampPercent(window.usedPercent),
+        resetsAt: window.resetsAt,
+        stale: Boolean(account.staleError),
+      },
+    }];
+  });
+  return rows.sort((a, b) => a.rank - b.rank || (a.time === b.time ? 0 : a.time - b.time)).map(row => row.item);
 }
 
-export function quotaMeter(observation: Observation & { coverage?: number | null; recovery?: Schedule | null },
-  { mode, precision, now, showForecast }: { mode: DisplayMode; precision: 0 | 1; now: number; showForecast: boolean }) {
+/** Select the earliest upcoming reset batch (ignoring overdue cached resets) and its net recovery gain. */
+export function buildNextRecovery(accounts: readonly PoolMeterAccount[], now: number): NextRecovery | null {
+  const totalWeight = accounts.reduce((sum, account) => sum + account.weight, 0);
+  if (!totalWeight) return null;
+  const upcoming = accounts.flatMap(account => {
+    const time = account.resetsAt ? Date.parse(account.resetsAt) : NaN;
+    return Number.isFinite(time) && time > now ? [{ account, time }] : [];
+  });
+  if (!upcoming.length) return null;
+  const earliest = Math.min(...upcoming.map(entry => entry.time));
+  const batch = upcoming.filter(entry => Math.abs(entry.time - earliest) < 1000).map(entry => entry.account);
+  const resetsAt = new Date(earliest).toISOString();
+  const gainPercent = batch.reduce((sum, account) => sum + (account.weight / totalWeight) * account.usedPercent, 0);
+  const contributions = batch.map(account => {
+    const shareGain = (account.weight / totalWeight) * account.usedPercent;
+    return `${account.label}${account.stale ? "（上次）" : ""} +${formatQuotaPercent(shareGain, 1)}%`;
+  }).join("、");
+  return {
+    resetsAt,
+    timeText: recoveryTimeText(resetsAt, now),
+    gainPercent,
+    gainFormatted: formatQuotaPercent(gainPercent, 1),
+    accountKeys: batch.map(account => account.key),
+    detail: `${new Date(earliest).toLocaleString()} · ${contributions}`,
+  };
+}
+
+function nextRecoveryFromSteps(steps: readonly PoolRecoveryStep[], now: number): NextRecovery | null {
+  const first = steps.find(step => {
+    const time = Date.parse(step.resetsAt);
+    return Number.isFinite(time) && time > now;
+  });
+  if (!first) return null;
+  const contributions = first.contributions.map(item => `${item.label} +${formatQuotaPercent(item.gainPercent, 1)}%`).join("、");
+  return {
+    resetsAt: first.resetsAt,
+    timeText: recoveryTimeText(first.resetsAt, now),
+    gainPercent: first.gainPercent,
+    gainFormatted: formatQuotaPercent(first.gainPercent, 1),
+    accountKeys: [],
+    detail: `${new Date(first.resetsAt).toLocaleString()} · ${contributions}`,
+  };
+}
+
+export function quotaMeter(observation: Observation, { mode, precision, now, showRecovery = true }: {
+  mode: DisplayMode; precision: 0 | 1; now: number; showRecovery?: boolean;
+}) {
   const value = quotaValue(observation, mode, precision);
-  const coverage = observation.partial ? observation.coverage ?? null : null;
-  const recovery = observation.partial && mode !== "used" ? null : observation.recovery;
-  if (!recovery || observation.usedPercent <= 0) {
-    return { ...value, coverage, segments: null, forecast: null };
+  const accounts = observation.accounts ?? [];
+  const totalWeight = accounts.reduce((sum, account) => sum + account.weight, 0);
+
+  let segments: MeterSegment[] | null = null;
+  if (accounts.length > 1 && totalWeight > 0) {
+    const raw = accounts.flatMap(account => {
+      const accountMetric = metricOf(account.usedPercent, mode);
+      const contribution = (account.weight / totalWeight) * accountMetric;
+      if (contribution <= 0) return [];
+      return [{
+        key: account.key,
+        label: account.label,
+        percent: contribution,
+        stale: account.stale,
+        title: `${account.label}${account.stale ? "（沿用上次额度）" : ""} · ${value.modeLabel} ${formatQuotaPercent(accountMetric, 0)}%（占池 ${formatQuotaPercent(contribution, 1)}%）· ${compactReset(account.resetsAt, now)}`,
+      }];
+    });
+    if (raw.length > 0) {
+      segments = raw.map((item, index) => ({ ...item, strength: segmentStrength(index, raw.length) }));
+    }
   }
 
-  const { steps, overduePercent, unknownPercent } = recovery;
-  const upcoming = steps.filter(step => Date.parse(step.resetsAt) <= now + 86_400_000);
-  const grouped = upcoming.length > 1 && !overduePercent && !unknownPercent;
-  const forecastCount = showForecast && !observation.partial ? (grouped ? upcoming.length : 1) : 0;
-  const used = mode === "used";
-  const future = steps.map((step, index): Segment => ({
-    key: step.resetsAt, percent: step.gainPercent,
-    kind: used ? "future" : index < forecastCount ? "preview" : "empty",
-    strength: recoveryStrength(index, steps.length),
-    title: `${compactReset(step.resetsAt, now)} · 预计恢复 ${recoveryNumber(step.gainPercent)} 个百分点${step.remainingPercent === null ? "" : ` · 预计剩余 ${recoveryNumber(step.remainingPercent)}%`} · ${recoveryDetail(step)}`,
-  }));
-  const overdue: Segment = { key: "overdue", percent: overduePercent, kind: used ? "unresolved" : "empty",
-    title: `已到重置时间，待刷新 · ${recoveryNumber(overduePercent)} 个百分点` };
-  const unknown: Segment = { key: "unknown", percent: unknownPercent, kind: used ? "unresolved" : "empty",
-    title: `重置或测量时间待确认 · ${recoveryNumber(unknownPercent)} 个百分点，未计入定时预测` };
-  const current: Segment = { key: "remaining", percent: value.remaining, kind: "current", title: `当前剩余 ${value.formatted}%` };
-  const forecast = future.slice(0, forecastCount);
-  const later = future.slice(forecastCount);
-  const before = used ? [unknown, overdue, ...later.reverse()] : [current, overdue];
-  const after = used ? [] : [...later, unknown];
-  const segments = [...before, ...(used ? forecast.reverse() : forecast), ...after].filter(segment => segment.percent > 0);
-  const first = steps[0];
-  if (!first || !forecast.length) return { ...value, coverage, segments, forecast: null };
+  const nextRecovery = !showRecovery || observation.partial ? null
+    : accounts.length > 0 ? buildNextRecovery(accounts, now)
+    : observation.recoverySteps?.length ? nextRecoveryFromSteps(observation.recoverySteps, now)
+    : null;
 
-  const gain = forecast.reduce((sum, segment) => sum + segment.percent, 0);
-  const start = before.reduce((sum, segment) => sum + segment.percent, 0);
-  const time = grouped ? "24h 内" : compactReset(first.resetsAt, now).replace(/^还剩 /u, "").replace(/ 0 分钟重置$/u, "重置").replace(/重置$/u, "后").replaceAll(" ", "");
-  const detail = steps.map(step => `${new Date(step.resetsAt).toLocaleString()} · ${recoveryDetail(step)}`).join("\n");
-  return { ...value, coverage, segments, forecast: { start, gain, time, detail, resetsAt: first.resetsAt } };
+  return { ...value, segments, nextRecovery };
 }

@@ -5,7 +5,6 @@ export const panelStyles = `
   --limits-soft: color-mix(in srgb, var(--muted) 35%, var(--card));
   --limits-hover: color-mix(in srgb, var(--primary) 3%, var(--card));
   --limits-track: color-mix(in oklab, var(--foreground) 14%, transparent);
-  --limits-preview: color-mix(in oklab, var(--foreground) 34%, transparent);
   --limits-fill: color-mix(in srgb, var(--primary) 85%, var(--foreground));
   --limits-success-text: color-mix(in srgb, var(--success) 75%, var(--foreground));
   --limits-danger-text: color-mix(in srgb, var(--destructive) 85%, var(--foreground));
@@ -85,7 +84,8 @@ export const panelStyles = `
 .limits-panel .limits-pace[data-level=exhausted] { color: var(--limits-danger-text); border-color: color-mix(in srgb, var(--destructive) 20%, var(--card)); background: color-mix(in srgb, var(--destructive) 5%, var(--card)); }
 .limits-panel .limits-pace[data-level=unknown] { border-style: dashed; background: transparent; }
 .limits-panel .limits-meter-number { font-size: 15px; font-weight: 600; letter-spacing: -.04em; line-height: 1.1; font-variant-numeric: tabular-nums; flex-shrink: 0; }
-.limits-panel .limits-meter-track { height: 4px; overflow: hidden; border-radius: 9px; background: var(--limits-track); }
+.limits-panel .limits-stale-star { color: var(--warning-text); margin-left: 1px; }
+.limits-panel .limits-meter-track { height: 5px; overflow: hidden; border-radius: 9px; background: var(--limits-track); }
 .limits-panel .limits-meter-fill { height: 100%; border-radius: inherit; background: var(--limits-fill); transition: width .3s ease; }
 .limits-panel .limits-meter[data-tone=generous] { --limits-fill: var(--success); }
 .limits-panel .limits-meter[data-tone=generous] .limits-meter-number { color: var(--limits-success-text); }
@@ -93,19 +93,17 @@ export const panelStyles = `
 .limits-panel .limits-meter[data-tone=warning] .limits-meter-number { color: var(--warning-text); }
 .limits-panel .limits-meter[data-tone=critical] { --limits-fill: var(--destructive); }
 .limits-panel .limits-meter[data-tone=critical] .limits-meter-number { color: var(--limits-danger-text); }
-.limits-panel .limits-meter-track--recovery { display: flex; }
-/* Square joins, as in used mode: a rounded cap leaves a notch before the next segment. */
-.limits-panel .limits-meter-track--recovery > .limits-meter-fill { flex: none; border-radius: 0; }
-.limits-panel .limits-recovery-preview { position: relative; display: flex; flex: none; height: 100%; container: quota-preview / inline-size; background-image: repeating-linear-gradient(135deg, var(--limits-preview) 0 2px, transparent 2px 4px); }
-/* Hatching needs two full stripes to read as a pattern; below that, use one solid tint. */
-@container quota-preview (max-width: 12px) {
-  .limits-panel .limits-recovery-preview::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: color-mix(in oklab, var(--foreground) 45%, var(--card)); }
-}
-.limits-panel .limits-recovery-segment { display: block; flex: none; height: 100%; container: quota-segment / inline-size; background: color-mix(in srgb, var(--limits-fill) var(--recovery-strength), var(--card)); }
+.limits-panel .limits-meter-track--segmented { display: flex; }
+.limits-panel .limits-meter-segment { display: block; flex: none; height: 100%; container: quota-segment / inline-size; background: color-mix(in srgb, var(--limits-fill) var(--segment-strength), var(--card)); transition: opacity .15s ease; }
+.limits-panel .limits-meter-segment[data-dimmed] { opacity: .35; }
 @container quota-segment (min-width: 6px) {
-  .limits-panel .limits-recovery-segment:not(:last-child)::after { content: ""; display: block; height: 100%; box-shadow: inset -1px 0 var(--card); }
+  .limits-panel .limits-meter-segment:not(:last-child)::after { content: ""; display: block; height: 100%; box-shadow: inset -1px 0 var(--card); }
 }
-.limits-panel .limits-recovery-segment--unresolved { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--limits-fill) 40%, var(--card)) 0 3px, color-mix(in srgb, var(--limits-fill) 12%, var(--card)) 3px 6px); }
+.limits-panel .limits-next-recovery { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 7px; padding: 5px 8px; border-radius: 7px; background: var(--limits-soft); font-size: 11px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.limits-panel .limits-next-recovery-time { color: var(--muted-foreground); min-width: 0; overflow-wrap: anywhere; }
+.limits-panel .limits-next-recovery-time strong { color: var(--foreground); font-weight: 600; }
+.limits-panel .limits-next-recovery-gain { flex: none; color: var(--limits-success-text); font-weight: 650; white-space: nowrap; }
+.limits-panel .limits-next-recovery-gain[data-empty] { color: var(--muted-foreground); font-weight: 500; }
 .limits-panel .limits-reset { color: var(--muted-foreground); font-size: 11px; line-height: 1.6; font-variant-numeric: tabular-nums; margin-top: 5px; overflow-wrap: anywhere; }
 .limits-panel .limits-next-reset { line-height: 1.8; }
 .limits-panel .limits-next-reset-time { color: var(--foreground); }
@@ -244,8 +242,8 @@ export const panelStyles = `
 .limits-panel .limits-meter-label .limits-quota-icon :is(img, svg) { width: 14px; height: 14px; }
 .limits-compact .limits-compact-service[aria-pressed=true] { color: var(--foreground); background: var(--background); border-color: var(--border); box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 4%, transparent); }
 .limits-compact .limits-compact-service:hover { color: var(--foreground); }
-.limits-compact .limits-compact-service[data-stale] { border: 1px dashed var(--warning-text); }
-.limits-panel [data-stale] .limits-meter-track { outline: 1px dashed var(--warning-text); outline-offset: 2px; }
+.limits-compact .limits-compact-service[data-stale] { border: 1px dashed color-mix(in srgb, var(--warning-text) 55%, var(--border)); }
+.limits-compact .limits-next-recovery { margin-top: 6px; padding: 4px 7px; border-radius: 6px; font-size: 10px; }
 .limits-compact .limits-compact-service[data-tone=generous] .limits-compact-service-value, .limits-compact .limits-compact-service-metric[data-tone=generous] strong { color: var(--limits-success-text); }
 .limits-compact .limits-compact-service[data-tone=warning] .limits-compact-service-value, .limits-compact .limits-compact-service-metric[data-tone=warning] strong { color: var(--warning-text); }
 .limits-compact .limits-compact-service[data-tone=critical] .limits-compact-service-value, .limits-compact .limits-compact-service-metric[data-tone=critical] strong { color: var(--limits-danger-text); }
@@ -286,18 +284,6 @@ export const panelStyles = `
   .limits-compact .limits-unknown-summary { min-height: 32px; }
 }
 .limits-panel .limits-fable { margin-top: 12px; }
-.limits-panel .limits-forecast { margin: 3px 0; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
-.limits-panel .limits-brace { container: quota-brace / inline-size; }
-.limits-panel .limits-brace svg { display: block; width: 100%; height: 9px; overflow: visible; }
-/* A narrow brace collapses into a vertical stroke. Keep the forecast text instead. */
-@container quota-brace (max-width: 24px) {
-  .limits-panel .limits-brace svg { display: none; }
-}
-.limits-panel .limits-forecast span { display: block; margin-left: clamp(0px, var(--brace-center) - 6em, 100% - 12em); width: min(12em, 100%); line-height: 1.6; }
-.limits-panel .limits-forecast strong { color: var(--foreground); font-weight: 600; }
-.limits-panel .limits-meter-track:has(.limits-meter-unknown) { display: flex; }
-.limits-panel .limits-meter-known { height: 100%; flex-shrink: 0; }
-.limits-panel .limits-meter-unknown { height: 100%; flex-shrink: 0; background-color: color-mix(in oklab, var(--card) 72%, var(--limits-track)); background-image: repeating-linear-gradient(135deg, color-mix(in oklab, var(--foreground) 20%, transparent) 0 2px, transparent 2px 5px); box-shadow: inset 1px 0 color-mix(in oklab, var(--foreground) 20%, transparent); }
 .limits-panel .limits-unknown-accounts { margin-top: 10px; border: 1px solid var(--limits-line); border-radius: 8px; background: var(--limits-soft); color: var(--muted-foreground); font-size: 11px; }
 .limits-panel .limits-unknown-summary { display: flex; align-items: center; gap: 6px; padding: 6px 9px; cursor: pointer; list-style: none; user-select: none; }
 .limits-panel .limits-unknown-summary::-webkit-details-marker { display: none; }

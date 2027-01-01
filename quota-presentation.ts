@@ -39,10 +39,40 @@ export function quotaProviderRefreshInput(providerId: string, source: NonNullabl
     ...(source === "bb-providers" ? { hostId: machineId.startsWith("bb:") ? machineId.slice(3) : machineId } : {}) };
 }
 
+/** Transient query errors with cached lastKnown stay in the pool, flagged via staleError. */
+export function retainLastKnownErrors(snapshot: AccountLimitsPanelSnapshot): AccountLimitsPanelSnapshot {
+  let changed = false;
+  const machines = snapshot.machines.map(machine => {
+    if (machine.status !== "connected") return machine;
+    let machineChanged = false;
+    const providers = machine.providers.map(provider => {
+      if (!provider.accounts.length) return provider;
+      let providerChanged = false;
+      const accounts = provider.accounts.map(account => {
+        if (account.usage.status !== "error" || !account.lastKnown) return account;
+        providerChanged = true;
+        return {
+          ...account,
+          usage: account.lastKnown.usage,
+          updatedAt: account.lastKnown.updatedAt,
+          staleError: account.usage.message,
+        };
+      });
+      if (!providerChanged) return provider;
+      machineChanged = true;
+      return { ...provider, accounts };
+    });
+    if (!machineChanged) return machine;
+    changed = true;
+    return { ...machine, providers };
+  });
+  return changed ? { machines } : snapshot;
+}
+
 /** Filtering is presentation-only: failed records remain in the underlying snapshot. */
 export function visibleQuota(snapshot: AccountLimitsPanelSnapshot | null, hideFailures: boolean, hideFreeAccounts = false): AccountLimitsPanelSnapshot | null {
   if (!snapshot) return snapshot;
-  const preferred = groupNativeCodexProfiles(preferNativeAntigravity(preferCodexPool(filterAccounts(snapshot, hideFreeAccounts))));
+  const preferred = retainLastKnownErrors(groupNativeCodexProfiles(preferNativeAntigravity(preferCodexPool(filterAccounts(snapshot, hideFreeAccounts)))));
   if (!hideFailures) return preferred;
   return { machines: preferred.machines.flatMap(machine => {
     if (machine.status !== "connected") return [];
@@ -372,12 +402,13 @@ export function compactPoolSummaries(provider: AccountLimitsPanelSnapshot["machi
       const fullLabel = cursorLabel ? `池${cursorLabel}` : isWeeklyBudget(window.label) ? `${label === "周" ? "" : label.replace(/周$/u, " ")}池周额度` : `池 ${window.label}`;
       const pace = isWeeklyBudget(window.label) ? buildWeeklyPace(group.accounts, window.id, now, provider.updatedAt) : null;
       const partial = window.accounts < typeAccounts.length + unassignedAccounts;
+      const stale = typeAccounts.some(account => Boolean(account.staleError));
       return { key: `${group.id}:${window.id}`, label, fullLabel, usedPercent: window.usedPercent, partial,
         reportingAccounts: window.accounts,
         totalAccounts: typeAccounts.length + unassignedAccounts,
         missingWeeklyAccounts: isWeeklyBudget(window.label) ? missingWeekly : 0,
         failedAccounts, unavailableAccounts,
-        detail: `${window.accounts} 个账号汇总 · 覆盖 ${window.accounts}/${typeAccounts.length + unassignedAccounts}${group.label ? ` · ${group.label}` : ""}${group.note ? ` · ${group.note}` : ""}${missingWeekly && isWeeklyBudget(window.label) ? ` · ${missingWeekly} 个账号未返回总周额度` : ""}${partial ? " · * 仅统计已返回该窗口的账号，不代表全池额度" : ""}`,
+        detail: `${window.accounts} 个账号汇总 · 覆盖 ${window.accounts}/${typeAccounts.length + unassignedAccounts}${group.label ? ` · ${group.label}` : ""}${group.note ? ` · ${group.note}` : ""}${missingWeekly && isWeeklyBudget(window.label) ? ` · ${missingWeekly} 个账号未返回总周额度` : ""}${partial ? " · * 仅统计已返回该窗口的账号，不代表全池额度" : stale ? " · * 含查询失败账号，沿用上次额度" : ""}`,
         pace: partial ? partialPoolPace(failedAccounts) : pace };
     });
   });

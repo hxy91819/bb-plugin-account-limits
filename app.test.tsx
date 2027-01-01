@@ -77,7 +77,7 @@ test("Claude full and compact views share one estimated weekly pool and keep acc
   const card = await compact.findByRole("button", { name: "Claude" });
   assert.equal(compact.container.querySelectorAll(".limits-compact-service").length, 1);
   assert.equal(card.querySelector(".limits-compact-service-value")?.textContent, "33.9%");
-  const checkFable = (label: string, value: string, start: string) => {
+  const checkFable = (label: string, value: string) => {
     for (const view of [full, compact]) {
       const root = within(view.container);
       const fable = root.getByRole("progressbar", { name: label });
@@ -86,17 +86,14 @@ test("Claude full and compact views share one estimated weekly pool and keep acc
       assert.equal(paintedPercent(fable).toFixed(1), value);
       assert.ok(root.getByText(`≈${value}%`));
       const schedule = root.getByRole("group", { name: "预计恢复 Fable 周额度" });
-      assert.match(schedule.textContent!, /后 \+18\.2%$/u);
-      const brace = schedule.querySelector("svg")!.parentElement!;
-      assert.equal(parseFloat(brace.style.width).toFixed(1), "18.2");
-      assert.equal(parseFloat(brace.style.marginLeft).toFixed(1), start);
+      assert.match(schedule.textContent!, /最近恢复：3小时后\+18\.2%$/u);
     }
   };
-  checkFable("Fable 周剩余", "6.4", "6.4");
+  checkFable("Fable 周剩余", "6.4");
   await act(async () => { within(compact.container).getByRole("button", { name: "小窗：已用" }).click(); });
-  checkFable("Fable 周已用", "93.6", "75.5");
+  checkFable("Fable 周已用", "93.6");
   await act(async () => { within(full.container).getByRole("button", { name: "剩余" }).click(); });
-  checkFable("Fable 周剩余", "6.4", "6.4");
+  checkFable("Fable 周剩余", "6.4");
   assert.ok(within(compact.container).getByRole("heading", { name: /含估算/u }).title.match(/Team 按账号报告倍率 ×5 估算/u));
   await act(async () => { setAccountDetails(compact, true); });
   assert.equal(compact.container.querySelectorAll(".limits-compact-account").length, 8);
@@ -202,37 +199,26 @@ test("两种来源的池恢复分段直接显示时间和增量，切换模式�
     assert.equal(weekly().getAttribute("aria-valuenow"), "20");
     assert.equal(slot.queryByRole("button", { name: /恢复计划/u }), null);
     assert.equal(slot.queryByRole("dialog", { hidden: true }), null);
-    assert.ok(group.getByTitle(/预计恢复 66.7 个百分点 · 预计剩余 86.7%/u));
-    assert.ok(group.getByTitle(/预计恢复 13.3 个百分点 · 预计剩余 100%/u));
-    // Forecast batches sit inside one shared surface, so scale them back to the whole track.
-    const widths = () => Array.from(weekly().querySelectorAll<HTMLElement>("[title]"), segment => {
-      const parent = segment.parentElement!;
-      const share = parent === weekly() ? 1 : parseFloat(parent.style.width) / 100;
-      return Number((parseFloat(segment.style.width) * share).toFixed(1));
-    });
-    assert.deepEqual(widths(), [20, 66.7, 13.3]);
+    const widths = () => Array.from(weekly().querySelectorAll<HTMLElement>(".limits-meter-segment"), segment =>
+      Number(parseFloat(segment.style.width).toFixed(1)));
+    assert.deepEqual(widths(), [20]);
     assert.equal(paintedPercent(weekly()), 20);
-    assert.equal(paintedPercent(weekly(), "striped").toFixed(1), "80.0");
+    assert.ok(group.getByTitle(/later · 剩余 60%（占池 20%）/u));
     const schedule = group.getByRole("group", { name: "预计恢复周额度" });
-    assert.equal(schedule.textContent, "24h 内 +80%");
-    const brace = schedule.querySelector("svg")!.parentElement!;
-    assert.equal(brace.style.width, "80%");
-    assert.equal(brace.style.marginLeft, "20%");
-    assert.match(schedule.title, /soon \+66.7 个百分点/u);
+    assert.match(schedule.textContent!, /最近恢复：不到1分钟后\+66\.7%/u);
+    assert.match(schedule.title, /soon \+66\.7%/u);
     await act(async () => { slot.getByRole("button", { name: "已用（Used）" }).click(); });
     assert.equal(weekly().getAttribute("aria-valuenow"), "80");
-    assert.deepEqual(widths(), [13.3, 66.7]);
+    assert.deepEqual(widths(), [66.7, 13.3]);
     assert.equal(paintedPercent(weekly()).toFixed(1), "80.0");
-    assert.match(weekly().lastElementChild!.getAttribute("title")!, /预计恢复 66.7 个百分点 · 预计剩余 86.7%/u);
-    assert.equal(schedule.textContent, "24h 内 +80%");
-    assert.equal(brace.style.marginLeft, "0%");
+    assert.match(weekly().firstElementChild!.getAttribute("title")!, /soon · 已用 100%（占池 66\.7%）/u);
+    assert.match(weekly().lastElementChild!.getAttribute("title")!, /later · 已用 40%（占池 13\.3%）/u);
+    assert.match(schedule.textContent!, /最近恢复：不到1分钟后\+66\.7%/u);
     await act(async () => { t.mock.timers.tick(60_000); });
     assert.equal(weekly().getAttribute("aria-valuenow"), "80");
-    assert.ok(group.getByTitle("已到重置时间，待刷新 · 66.7 个百分点"));
-    assert.match(weekly().lastElementChild!.getAttribute("title")!, /预计恢复 13.3 个百分点 · later/u);
-    assert.equal(group.queryByTitle(/预计剩余/u), null);
-    assert.equal(schedule.textContent, "2小时59分钟后 +13.3%");
-    assert.equal(parseFloat(brace.style.width).toFixed(1), "13.3");
+    assert.deepEqual(widths(), [13.3, 66.7]);
+    assert.match(schedule.textContent!, /最近恢复：2小时59分钟后\+13\.3%/u);
+    assert.match(schedule.title, /later \+13\.3%/u);
     await act(async () => { setAccountDetails(slot, true); });
     const account = within(slot.getByRole("region", { name: "later 的额度" }));
     assert.ok(account.getByText("还剩 2 小时 59 分钟重置"));
@@ -1084,11 +1070,12 @@ test("池把整池节奏和最近账号余量分开显示，两种来源及百�
     assert.match(opportunity.title, /最近账号.*占当前池 12 个百分点.*整池长期节奏为节约用/u);
     assert.equal(weekly.queryByRole("note", { name: /^周额度建议：节约用/u }), null);
     const next = () => weekly.getByRole("note", { name: /^最近重置账号/u });
-    assert.match(next().textContent!, /最近重置：7小时30分钟.*1 个账号.*周剩 60%.*建议先用/u);
+    assert.match(weekly.getByRole("group", { name: "预计恢复周额度" }).textContent!, /最近恢复：7小时30分钟后\+8%/u);
+    assert.match(next().textContent!, /1 个账号.*周剩 60%.*建议先用/u);
     assert.match(next().getAttribute("title")!, /最近账号：周剩 60%/u);
     assert.ok(weekly.getByText(/全池 2 账号已耗尽/u));
     await act(async () => { slot.getByRole("button", { name: "已用（Used）" }).click(); });
-    assert.match(next().textContent!, /周剩 60%/u);
+    assert.match(next().textContent!, /周已用 40%/u);
     assert.equal(slot.queryByRole("button", { name: /恢复计划/u }), null);
     assert.equal(slot.queryByRole("dialog", { hidden: true }), null);
     await act(async () => { setAccountDetails(slot, true); });
@@ -1122,14 +1109,15 @@ test("7分钟后重置且剩39%时，完整面板与小窗以快用临期额度�
   t.after(() => { full.lifecycle.unmount(); compact.lifecycle.unmount(); resetLegacyPreferences(); });
   await within(full.container).findByText("Claude");
   await within(compact.container).findByRole("button", { name: "Claude" });
-  const check = () => {
+  const check = (mode: "remaining" | "used") => {
     for (const slot of [full, compact]) {
       const view = within(slot.container);
       const opportunity = view.getByRole("note", { name: /^周额度建议：快用临期额度/u });
       assert.equal(opportunity.textContent, "快用临期额度");
       assert.match(opportunity.title, /Example 1.*占当前池 6.5 个百分点.*整池长期节奏为正常用/u);
       assert.equal(view.queryByRole("note", { name: /^周额度建议：正常用/u }), null);
-      assert.match(view.getByRole("note", { name: /^最近重置账号/u }).textContent!, /7分钟.*周剩 39%.*建议先用/u);
+      assert.match(view.getByRole("group", { name: "预计恢复周额度" }).textContent!, /7分钟后/u);
+      assert.match(view.getByRole("note", { name: /^最近重置账号/u }).textContent!, mode === "used" ? /周已用 61%.*建议先用/u : /周剩 39%.*建议先用/u);
       assert.equal(opportunity.closest(".limits-meter")!.getAttribute("data-pace"), "normal");
       assert.equal(opportunity.closest(".limits-meter")!.getAttribute("data-tone"), "generous");
     }
@@ -1137,9 +1125,9 @@ test("7分钟后重置且剩39%时，完整面板与小窗以快用临期额度�
     assert.match(card.title, /快用临期额度/u);
     assert.equal(card.getAttribute("data-tone"), "generous");
   };
-  check();
+  check("remaining");
   await act(async () => { within(full.container).getByRole("button", { name: "已用（Used）" }).click(); });
-  check();
+  check("used");
   assert.equal(full.inspection.rpcCalls.length + compact.inspection.rpcCalls.length, 1);
   await act(async () => { t.mock.timers.tick(8 * 60_000); });
   for (const slot of [full, compact]) {
@@ -1204,7 +1192,8 @@ test("部分重置时间未知时只称最近已知，旧测量与全部未知�
   t.after(() => { slot.lifecycle.unmount(); resetLegacyPreferences(); });
   await slot.findByText("Codex");
   const next = () => slot.getByRole("note", { name: /^最近已知重置账号/u });
-  assert.match(next().textContent!, /最近已知重置.*周剩 42%.*建议先用/u);
+  assert.match(slot.getByRole("group", { name: "预计恢复周额度" }).textContent!, /最近已知恢复：7小时30分钟后/u);
+  assert.match(next().textContent!, /周剩 42%.*建议先用/u);
   assert.equal(slot.queryByRole("note", { name: /^周额度建议：快用临期额度/u }), null);
   assert.match(next().getAttribute("title")!, /另有 1 个账号的周窗口或重置时间未知/u);
   await act(async () => { t.mock.timers.tick(61 * 60_000); });
@@ -1573,7 +1562,7 @@ test("小窗可直接切换模式与视图，保持服务选择、偏好共享�
   assert.match(pace.title, /均匀使用基准/u);
   const next = c.getByRole("note", { name: /^最近重置账号/u });
   assert.equal(next.closest("details"), null);
-  assert.match(next.title, /Example one：周剩 19%/u);
+  assert.match(next.title, /Example one：周已用 81%/u);
   await act(async () => { c.getByRole("button", { name: "小窗：剩余" }).click(); setAccountDetails(c, true); });
   assert.equal(card.querySelector(".limits-compact-service-value")!.textContent, "19%");
   assert.equal(f.getByRole("button", { name: "剩余" }).getAttribute("aria-pressed"), "true");
@@ -1658,18 +1647,16 @@ test("partial Claude pool keeps failed capacity, marks unknown data and never ad
   t.after(() => { full.lifecycle.unmount(); resetLegacyPreferences(); });
   await full.findByText("Claude");
   await act(async () => { setAccountDetails(full, false); });
-  const meter = full.getByRole("progressbar", { name: "已获取账号的 7d 剩余额度" });
-  assert.equal(meter.getAttribute("aria-valuenow"), "5");
-  assert.match(full.container.textContent!, /覆盖 1\/2/u);
+  // Failed account with lastKnown stays in the weighted pool (Max 5x ×5 @5% rem + Ultra ×10 @90% rem => 61.7% rem), marked stale with *.
+  const meter = full.getByRole("progressbar", { name: "7d 剩余额度" });
+  assert.equal(Number(meter.getAttribute("aria-valuenow")).toFixed(1), "61.7");
   assert.equal(full.queryByText("节约用"), null);
-  assert.equal(meter.closest("li")?.getAttribute("data-tone"), "unknown");
-  const width = full.container.querySelector<HTMLElement>(".limits-meter-known")!.style.width;
-  assert.ok(Math.abs(parseFloat(width) - 100 / 3) < 0.01, "failed Ultra retains twice Max 5x weekly capacity");
+  assert.ok(full.container.querySelector(".limits-stale-star"));
   const details = full.container.querySelector<HTMLDetailsElement>("details.limits-unknown-accounts")!;
   assert.equal(details.open, false);
   assert.ok(meter.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING, "failed-account disclosure appears below the pool meter");
-  assert.match(details.querySelector("summary")!.textContent!, /1 个账号查询失败.*上次额度/u);
-  assert.match(details.textContent!, /非当前额度/u);
+  assert.match(details.querySelector("summary")!.textContent!, /1 个账号查询失败 · 沿用上次额度/u);
+  assert.match(details.textContent!, /非实时额度/u);
   assert.match(details.textContent!, /7d.*周剩余 90%/u);
   assert.equal(full.container.querySelectorAll(".limits-pool").length, 1);
   const footer = app.experimentalSidebarFooterItems[0]!;
@@ -1677,12 +1664,15 @@ test("partial Claude pool keeps failed capacity, marks unknown data and never ad
   const compact = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
   t.after(() => compact.lifecycle.unmount());
   const card = await compact.findByRole("button", { name: "Claude" });
-  assert.equal(card.querySelector(".limits-compact-service-value")?.textContent, "5%* · 1/2");
+  assert.equal(card.querySelector(".limits-compact-service-value")?.textContent, "61.7%*");
   historical.usage.windows[0]!.resetsAt = new Date(now - 3600_000).toISOString();
   await act(async () => { full.getByRole("button", { name: "刷新全部" }).click(); });
   assert.match(details.textContent!, /已过重置，待更新/u);
   assert.equal(details.querySelector(".limits-unknown-overdue")?.getAttribute("title"), "已过重置时间，额度待更新");
   assert.match(details.textContent!, /7d.*周剩余 90%/u);
+  // Overdue stale account is skipped so nextRecovery still points to Account A's upcoming reset.
+  const recovery = within(full.container).getByRole("group", { name: "预计恢复周额度" });
+  assert.match(recovery.textContent!, /最近已知恢复：2天后\+31\.7%\*/u);
 });
 
 test("pool summary is the default and account details expand below it across both panels without quota requests", async t => {
@@ -1741,7 +1731,8 @@ test("a partially failed Codex pool keeps all accounts in one card with explicit
   const slot = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
   t.after(() => { slot.lifecycle.unmount(); dom.window.localStorage.clear(); });
   const card = await slot.findByRole("button", { name: "Codex" });
-  assert.match(card.textContent!, /70%\* · 1\/2/u);
+  assert.equal(card.querySelector(".limits-compact-service-value")?.textContent, "65%*");
+  assert.equal(card.getAttribute("data-stale"), "true");
   assert.equal(card.getAttribute("aria-pressed"), "true");
   assert.ok(slot.container.querySelector(".limits-pools"));
 });
@@ -1766,7 +1757,8 @@ test("historical model-family quota stays labeled and missing healthy windows st
   assert.match(history.textContent!, /C\/G 7d.*周剩余 20%/u);
   assert.match(history.textContent!, /Gem 5h.*剩余 75%/u);
   const pool = slot.container.querySelector(".limits-pool")!;
-  assert.match(pool.textContent!, /1 查询失败 · 1 未返回/u);
+  assert.match(pool.textContent!, /覆盖 2\/3 · 1 未返回/u);
+  assert.match(pool.textContent!, /1 个账号查询失败 · 沿用上次额度/u);
 });
 
 test("expired and unauthenticated accounts keep their own reasons instead of query-failure usability advice", async t => {
@@ -1940,16 +1932,17 @@ test("an unidentified failed Claude account does not split a second pool or comp
   await within(full.container).findByText("Claude");
   assert.equal(full.container.querySelectorAll(".limits-pool").length, 1);
   assert.equal(within(full.container).queryByText("套餐未识别"), null);
-  assert.match(full.container.textContent!, /覆盖 3\/4/u);
+  assert.match(full.container.textContent!, /含上次缓存\*/u);
   const fullUnknown = full.container.querySelector<HTMLDetailsElement>("details.limits-unknown-accounts")!;
   assert.equal(fullUnknown.open, false);
-  assert.match(fullUnknown.querySelector("summary")!.textContent!, /1 个账号查询失败/u);
+  assert.match(fullUnknown.querySelector("summary")!.textContent!, /1 个账号查询失败 · 沿用上次额度/u);
   assert.match(fullUnknown.textContent!, /failed@example\.test.*查询失败/u);
 
   const cards = compact.container.querySelectorAll(".limits-compact-service");
   assert.equal(cards.length, 1);
   assert.equal(within(compact.container).queryByRole("button", { name: /未标套餐|套餐未识别/u }), null);
-  assert.match(cards[0]!.textContent!, /\* · 3\/4/u);
+  assert.match(cards[0]!.textContent!, /64\.3%\*/u);
+  assert.equal(cards[0]!.getAttribute("data-stale"), "true");
   const compactUnknown = compact.container.querySelector<HTMLDetailsElement>("details.limits-unknown-accounts")!;
   assert.equal(compactUnknown.open, false);
   assert.match(compactUnknown.textContent!, /failed@example\.test.*查询失败/u);
@@ -2018,11 +2011,10 @@ test("只有一批在未来 24 小时内恢复时，括号标注该批倒计时�
   t.after(() => { compact.lifecycle.unmount(); dom.window.localStorage.clear(); });
   const schedule = await compact.findByRole("group", { name: "预计恢复周额度" });
   const weekly = within(compact.container).getByRole("progressbar", { name: "7d 剩余额度" });
-  assert.equal(paintedPercent(weekly), 10);
-  assert.equal(paintedPercent(weekly, "striped"), 30);
-  assert.equal(schedule.textContent, "5小时后 +30%");
-  assert.match(schedule.title, /Demo 1 .*30 个百分点/u);
-  assert.equal(schedule.querySelector("svg")!.parentElement!.style.width, "30%");
+  assert.equal(paintedPercent(weekly).toFixed(1), "10.0");
+  assert.equal(weekly.querySelectorAll(".limits-meter-segment").length, 4);
+  assert.match(schedule.textContent!, /最近恢复：5小时后\+30%/u);
+  assert.match(schedule.title, /Demo 0 \+30%/u);
 });
 
 test("小窗跨来源优先排列 Claude、AGY、Codex，其余服务保留原顺序", async t => {
@@ -2123,19 +2115,18 @@ test("small recoveries keep their label without a pinched brace or gaps in the f
     const result = await evaluate(`[...document.querySelectorAll("section")].map(row => {
       const bar = row.querySelector('[role="progressbar"]');
       const group = row.querySelector('[role="group"]');
-      const gap = group.querySelector("span").getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+      const gap = group.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
       return {
         text: group.innerText.includes("+0.5%"),
-        compact: gap >= 0 && gap < 6 && group.querySelector("svg").getClientRects().length === 0,
-        noDividers: [...bar.children].every(part => getComputedStyle(part).boxShadow === "none" &&
-          getComputedStyle(part, "::after").content === "none"),
+        compact: gap >= 4 && gap <= 12 && group.querySelector("svg") === null,
+        hasSegments: bar.querySelectorAll(".limits-meter-segment").length === 2,
       };
     })`);
-    assert.deepEqual(result, rows.map(() => ({ text: true, compact: true, noDividers: true })));
+    assert.deepEqual(result, rows.map(() => ({ text: true, compact: true, hasSegments: true })));
   });
 });
 
-test("pool tracks distinguish current quota, forecast and empty space across themes and modes", { skip: !process.env.CHROME_BIN, timeout: 30_000 }, async t => {
+test("pool tracks distinguish symmetric account segments and empty space across themes and modes", { skip: !process.env.CHROME_BIN, timeout: 30_000 }, async t => {
   installTestPluginRuntime();
   dom.window.localStorage.clear();
   const app = await loadPluginApp(() => import("./app.js"));
@@ -2162,16 +2153,16 @@ test("pool tracks distinguish current quota, forecast and empty space across the
     for (const view of [full, compact]) {
       const scope = within(view.container);
       const bar = await scope.findByRole("progressbar", { name: `7d ${mode}额度` });
-      const brace = scope.getByRole("group", { name: "预计恢复周额度" });
+      const recovery = scope.getByRole("group", { name: "预计恢复周额度" });
       assert.equal(bar.getAttribute("aria-valuenow"), mode === "剩余" ? "71" : "29");
       for (const [surface, ink] of [["#eeece5", "#2e312c"], ["#242424", "#ebdbb2"], ["#f7f2de", "#496e67"]]) {
         rows.push(`<section class="${bar.closest(".limits-panel")!.className}" data-mode="${mode}"
           style="--foreground:${ink};--primary:${ink};--background:${surface};--sidebar:${surface};--muted:${surface};--card:${surface}">
-          ${bar.outerHTML}${brace.outerHTML}</section>`);
+          ${bar.outerHTML}${recovery.outerHTML}</section>`);
       }
     }
   }
-  const html = `<style>${panelStyles} body {margin:0} section.limits-panel {width:420px;height:30px;padding:5px 10px;overflow:hidden;box-sizing:border-box}</style>${rows.join("")}`;
+  const html = `<style>${panelStyles} body {margin:0} section.limits-panel {width:420px;height:44px;padding:5px 10px;overflow:hidden;box-sizing:border-box}</style>${rows.join("")}`;
   await withBrowser(html, async ({ evaluate, screenshot }) => {
     const png = await screenshot();
     const result = await evaluate(`(async () => {
@@ -2185,24 +2176,20 @@ test("pool tracks distinguish current quota, forecast and empty space across the
       ctx.drawImage(img, 0, 0);
       return [...document.querySelectorAll("section")].map(row => {
         const bar = row.querySelector('[role="progressbar"]').getBoundingClientRect();
-        const brace = row.querySelector('svg').getBoundingClientRect();
+        const segs = [...row.querySelectorAll(".limits-meter-segment")].map(el => el.getBoundingClientRect());
         const sample = x => ctx.getImageData(x, bar.top + bar.height / 2, 1, 1).data;
         const distance = (a,b) => Math.max(...a.map((v,i) => Math.abs(v - b[i])));
-        const at = fraction => sample(bar.left + bar.width * fraction);
-        const remaining = row.dataset.mode === "剩余";
-        const empty = at(.95);
-        const solid = at(remaining ? .4 : .2);
-        const shades = Array.from({length: 24}, (_, i) => distance(sample(brace.left + 3 + i), empty));
+        const empty = sample(bar.left + bar.width * 0.95);
+        const seg0 = sample((segs[0].left + segs[0].right) / 2);
+        const seg1 = sample((segs[1].left + segs[1].right) / 2);
         return {
-          aligned: Math.abs(brace.width / bar.width - .15) < .001 &&
-            Math.abs((brace.left - bar.left) / bar.width - (remaining ? .71 : .14)) < .001,
-          visible: distance(empty, sample(bar.left - 4)) > 10 && distance(solid, empty) > 50,
-          distinct: remaining ? Math.max(...shades) - Math.min(...shades) > 15 :
-            distance(at(.07), solid) > 20 && distance(at(.07), empty) > 10,
+          twoSegments: segs.length === 2,
+          visible: distance(empty, sample(bar.left - 4)) > 10 && distance(seg0, empty) > 50,
+          distinct: distance(seg0, seg1) > 20 && distance(seg1, empty) > 15,
         };
       });
     })()`);
-    assert.deepEqual(result, rows.map(() => ({ aligned: true, visible: true, distinct: true })));
+    assert.deepEqual(result, rows.map(() => ({ twoSegments: true, visible: true, distinct: true })));
   });
 });
 
