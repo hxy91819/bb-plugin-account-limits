@@ -119,38 +119,21 @@ function recoveryNumber(value: number): string {
 
 type Meter = ReturnType<typeof quotaMeter>;
 
-function QuotaTrack({ meter, label, valueText, description, title, highlightedKeys, onHighlight }: {
+function QuotaTrack({ meter, label, valueText, description, title }: {
   meter: Meter; label: string; valueText?: string; description?: string; title?: string;
-  highlightedKeys?: readonly string[] | null;
-  onHighlight?: (keys: readonly string[] | null) => void;
 }) {
-  const { percent, segments } = meter;
-  const hiSet = highlightedKeys?.length ? new Set(highlightedKeys) : null;
-  return <div className={`limits-meter-track${segments ? " limits-meter-track--segmented" : ""}`} role="progressbar"
-    aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
+  return <div className="limits-meter-track" role="progressbar"
+    aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={meter.percent}
     aria-valuetext={valueText} aria-description={description} title={title}>
-    {segments
-      ? segments.map(segment => {
-        const highlighted = hiSet ? hiSet.has(segment.key) : false;
-        const dimmed = hiSet ? !highlighted : false;
-        return <span key={segment.key} className="limits-meter-segment" aria-hidden="true" title={segment.title}
-          data-highlighted={highlighted || undefined} data-dimmed={dimmed || undefined}
-          onMouseEnter={onHighlight ? () => onHighlight([segment.key]) : undefined}
-          onMouseLeave={onHighlight ? () => onHighlight(null) : undefined}
-          style={{ width: `${segment.percent}%`, "--segment-strength": `${segment.strength}%` } as CSSProperties} />;
-      })
-      : <div className="limits-meter-fill" style={{ width: `${percent}%` }} />}
+    <div className="limits-meter-fill" style={{ width: `${meter.percent}%` }} />
   </div>;
 }
 
-function NextRecoveryRow({ recovery, label = "预计恢复周额度", prefix = "最近恢复", star = false, onHighlight }: {
+function NextRecoveryRow({ recovery, label = "预计恢复周额度", prefix = "最近恢复", star = false }: {
   recovery: NonNullable<Meter["nextRecovery"]>; label?: string; prefix?: string; star?: boolean;
-  onHighlight?: (keys: readonly string[] | null) => void;
 }) {
   const gainText = recovery.gainPercent > 0 ? `+${recovery.gainFormatted}%${star ? "*" : ""}` : "已满额";
-  return <div className="limits-next-recovery" role="group" aria-label={label} aria-description={recovery.detail} title={recovery.detail}
-    onMouseEnter={onHighlight && recovery.accountKeys.length ? () => onHighlight(recovery.accountKeys) : undefined}
-    onMouseLeave={onHighlight && recovery.accountKeys.length ? () => onHighlight(null) : undefined}>
+  return <div className="limits-next-recovery" role="group" aria-label={label} aria-description={recovery.detail} title={recovery.detail}>
     <span className="limits-next-recovery-time">{prefix}：<strong>{recovery.timeText}</strong></span>
     <span className="limits-next-recovery-gain" data-empty={recovery.gainPercent <= 0 || undefined}>{gainText}</span>
   </div>;
@@ -244,7 +227,6 @@ function MeterLabel({ label, displayLabel }: { label: string; displayLabel?: str
 }
 
 function WindowMeter({ window, now, mode }: { window: MeterWindow; now: number; mode: DisplayMode }) {
-  const [highlightedKeys, setHighlightedKeys] = useState<readonly string[] | null>(null);
   const label = displayWindowLabel(window);
   const meter = quotaMeter(window, { mode, precision: window.pooled ? 1 : 0, now, showRecovery: Boolean(window.multiAccount && window.nextReset) });
   const { remaining, formatted, modeLabel, nextRecovery } = meter;
@@ -267,11 +249,9 @@ function WindowMeter({ window, now, mode }: { window: MeterWindow; now: number; 
       <span className="limits-meter-number">{formatted}%{star && <span className="limits-stale-star" title={window.stale ? "含查询失败账号，沿用上次额度" : "仅统计已返回账号"}>*</span>}</span>
     </div>
     <QuotaTrack meter={meter} label={`${window.partial ? "已获取账号的 " : ""}${label} ${modeLabel}额度`}
-      valueText={window.partial ? `仅已获取账号${modeLabel} ${formatted}%；其余额度未知` : undefined} title={`${label} · ${reset}`}
-      highlightedKeys={highlightedKeys} onHighlight={meter.segments ? setHighlightedKeys : undefined} />
+      valueText={window.partial ? `仅已获取账号${modeLabel} ${formatted}%；其余额度未知` : undefined} title={`${label} · ${reset}`} />
     {nextRecovery && <NextRecoveryRow recovery={nextRecovery} label="预计恢复周额度"
-      prefix={window.nextReset?.unknownAccounts ? "最近已知恢复" : "最近恢复"} star={star}
-      onHighlight={meter.segments ? setHighlightedKeys : undefined} />}
+      prefix={window.nextReset?.unknownAccounts ? "最近已知恢复" : "最近恢复"} star={star} />}
     {window.nextReset
       ? <>{showNext && <NextReset summary={window.nextReset} now={now} single={!window.multiAccount} mode={mode} omitTime={sameNext} />}{window.detail && <p className="limits-reset limits-pool-coverage">{window.detail}</p>}</>
       : <p className="limits-reset">{window.detail ? `${reset} · ${window.detail}` : reset}</p>}

@@ -108,19 +108,17 @@ test("used and remaining meters both draw symmetric per-account segments cleanly
           if (recoveryTexts[key] !== undefined && recoveryTexts[key] !== text) report("recovery row differs between modes");
           recoveryTexts[key] = text;
         }
-        const activeCount = accounts.filter(([u]) => u !== null && (remaining ? 100 - u : u) > 0).length;
-        const segs = [...bar.querySelectorAll(".limits-meter-segment")];
-        if (segs.length !== activeCount) report("segment count mismatch " + segs.length + "/" + activeCount);
-        const totalSegW = segs.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0);
+        const fill = bar.querySelector(".limits-meter-fill");
+        if (!fill) { report("missing fill element"); continue; }
+        const fillRect = fill.getBoundingClientRect();
         const expectedW = rect.width * value / 100;
-        if (Math.abs(totalSegW - expectedW) > 1.5) report("filled width mismatch " + totalSegW.toFixed(1) + " vs " + expectedW.toFixed(1));
-        if (segs.length > 0 && value < 96) {
+        if (Math.abs(fillRect.width - expectedW) > 1.5) report("filled width mismatch " + fillRect.width.toFixed(1) + " vs " + expectedW.toFixed(1));
+        if (value > 0 && value < 96) {
           const y = Math.floor((rect.top + rect.height / 2) * scale);
           const empty = ctx.getImageData(Math.floor((rect.left + rect.width * 0.98) * scale), y, 1, 1).data;
-          const firstRect = segs[0].getBoundingClientRect();
-          if (firstRect.width >= 3) {
-            const fill = ctx.getImageData(Math.floor((firstRect.left + firstRect.width / 2) * scale), y, 1, 1).data;
-            if (distance(fill, empty) < 25) report("first segment invisible against empty track");
+          if (fillRect.width >= 3) {
+            const painted = ctx.getImageData(Math.floor((fillRect.left + fillRect.width / 2) * scale), y, 1, 1).data;
+            if (distance(painted, empty) < 25) report("fill invisible against empty track");
           }
         }
       }

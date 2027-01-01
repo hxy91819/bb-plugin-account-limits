@@ -199,24 +199,17 @@ test("两种来源的池恢复分段直接显示时间和增量，切换模式�
     assert.equal(weekly().getAttribute("aria-valuenow"), "20");
     assert.equal(slot.queryByRole("button", { name: /恢复计划/u }), null);
     assert.equal(slot.queryByRole("dialog", { hidden: true }), null);
-    const widths = () => Array.from(weekly().querySelectorAll<HTMLElement>(".limits-meter-segment"), segment =>
-      Number(parseFloat(segment.style.width).toFixed(1)));
-    assert.deepEqual(widths(), [20]);
     assert.equal(paintedPercent(weekly()), 20);
-    assert.ok(group.getByTitle(/later · 剩余 60%（占池 20%）/u));
     const schedule = group.getByRole("group", { name: "预计恢复周额度" });
     assert.match(schedule.textContent!, /最近恢复：不到1分钟后\+66\.7%/u);
     assert.match(schedule.title, /soon \+66\.7%/u);
     await act(async () => { slot.getByRole("button", { name: "已用（Used）" }).click(); });
     assert.equal(weekly().getAttribute("aria-valuenow"), "80");
-    assert.deepEqual(widths(), [66.7, 13.3]);
     assert.equal(paintedPercent(weekly()).toFixed(1), "80.0");
-    assert.match(weekly().firstElementChild!.getAttribute("title")!, /soon · 已用 100%（占池 66\.7%）/u);
-    assert.match(weekly().lastElementChild!.getAttribute("title")!, /later · 已用 40%（占池 13\.3%）/u);
     assert.match(schedule.textContent!, /最近恢复：不到1分钟后\+66\.7%/u);
     await act(async () => { t.mock.timers.tick(60_000); });
     assert.equal(weekly().getAttribute("aria-valuenow"), "80");
-    assert.deepEqual(widths(), [13.3, 66.7]);
+    assert.equal(paintedPercent(weekly()).toFixed(1), "80.0");
     assert.match(schedule.textContent!, /最近恢复：2小时59分钟后\+13\.3%/u);
     assert.match(schedule.title, /later \+13\.3%/u);
     await act(async () => { setAccountDetails(slot, true); });
@@ -2012,7 +2005,6 @@ test("只有一批在未来 24 小时内恢复时，括号标注该批倒计时�
   const schedule = await compact.findByRole("group", { name: "预计恢复周额度" });
   const weekly = within(compact.container).getByRole("progressbar", { name: "7d 剩余额度" });
   assert.equal(paintedPercent(weekly).toFixed(1), "10.0");
-  assert.equal(weekly.querySelectorAll(".limits-meter-segment").length, 4);
   assert.match(schedule.textContent!, /最近恢复：5小时后\+30%/u);
   assert.match(schedule.title, /Demo 0 \+30%/u);
 });
@@ -2119,14 +2111,14 @@ test("small recoveries keep their label without a pinched brace or gaps in the f
       return {
         text: group.innerText.includes("+0.5%"),
         compact: gap >= 4 && gap <= 12 && group.querySelector("svg") === null,
-        hasSegments: bar.querySelectorAll(".limits-meter-segment").length === 2,
+        singleFill: bar.querySelectorAll(".limits-meter-fill").length === 1,
       };
     })`);
-    assert.deepEqual(result, rows.map(() => ({ text: true, compact: true, hasSegments: true })));
+    assert.deepEqual(result, rows.map(() => ({ text: true, compact: true, singleFill: true })));
   });
 });
 
-test("pool tracks distinguish symmetric account segments and empty space across themes and modes", { skip: !process.env.CHROME_BIN, timeout: 30_000 }, async t => {
+test("pool tracks distinguish solid fill and empty space across themes and modes", { skip: !process.env.CHROME_BIN, timeout: 30_000 }, async t => {
   installTestPluginRuntime();
   dom.window.localStorage.clear();
   const app = await loadPluginApp(() => import("./app.js"));
@@ -2176,20 +2168,18 @@ test("pool tracks distinguish symmetric account segments and empty space across 
       ctx.drawImage(img, 0, 0);
       return [...document.querySelectorAll("section")].map(row => {
         const bar = row.querySelector('[role="progressbar"]').getBoundingClientRect();
-        const segs = [...row.querySelectorAll(".limits-meter-segment")].map(el => el.getBoundingClientRect());
+        const fill = row.querySelector(".limits-meter-fill").getBoundingClientRect();
         const sample = x => ctx.getImageData(x, bar.top + bar.height / 2, 1, 1).data;
         const distance = (a,b) => Math.max(...a.map((v,i) => Math.abs(v - b[i])));
         const empty = sample(bar.left + bar.width * 0.95);
-        const seg0 = sample((segs[0].left + segs[0].right) / 2);
-        const seg1 = sample((segs[1].left + segs[1].right) / 2);
+        const solid = sample((fill.left + fill.right) / 2);
         return {
-          twoSegments: segs.length === 2,
-          visible: distance(empty, sample(bar.left - 4)) > 10 && distance(seg0, empty) > 50,
-          distinct: distance(seg0, seg1) > 20 && distance(seg1, empty) > 15,
+          visible: distance(empty, sample(bar.left - 4)) > 10 && distance(solid, empty) > 50,
+          matchesPercent: Math.abs(fill.width / bar.width - (row.dataset.mode === "剩余" ? 0.71 : 0.29)) < 0.01,
         };
       });
     })()`);
-    assert.deepEqual(result, rows.map(() => ({ twoSegments: true, visible: true, distinct: true })));
+    assert.deepEqual(result, rows.map(() => ({ visible: true, matchesPercent: true })));
   });
 });
 

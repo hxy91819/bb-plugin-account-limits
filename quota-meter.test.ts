@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildNextRecovery, buildPoolMeterAccounts, metricOf, quotaMeter, quotaValue } from "./quota-meter.js";
+import { buildNextRecovery, buildPoolMeterAccounts, quotaMeter, quotaValue } from "./quota-meter.js";
 import { retainLastKnownErrors } from "./quota-presentation.js";
 import type { AccountLimitsPanelSnapshot } from "./contract.js";
 
@@ -24,7 +24,7 @@ test("both modes share rounding while raw percentages and health stay independen
   }
 });
 
-test("used and remaining modes share the exact same per-account segment formula and sum to the headline percentage", () => {
+test("used and remaining modes stay exact complements and share the same nextRecovery", () => {
   const accounts = [
     { key: "a1", label: "Alpha", weight: 5, usedPercent: 44, resetsAt: atHours(22), stale: false },
     { key: "a2", label: "Beta", weight: 5, usedPercent: 18, resetsAt: atHours(60), stale: false },
@@ -38,21 +38,9 @@ test("used and remaining modes share the exact same per-account segment formula 
   const remMeter = quotaMeter({ usedPercent, accounts }, { mode: "remaining", precision: 1, now });
 
   assert.ok(Math.abs(usedMeter.percent + remMeter.percent - 100) < 1e-9);
-  assert.equal(usedMeter.segments!.length, 4);
-  assert.equal(remMeter.segments!.length, 3, "100%-used account contributes 0% remaining so it is omitted in remaining mode");
-
-  for (const [mode, meter] of [["used", usedMeter], ["remaining", remMeter]] as const) {
-    const sum = meter.segments!.reduce((acc, seg) => acc + seg.percent, 0);
-    assert.ok(Math.abs(sum - meter.percent) < 1e-9, `${mode} segment sum ${sum} must equal ${meter.percent}`);
-    for (const seg of meter.segments!) {
-      const account = accounts.find(item => item.key === seg.key)!;
-      const expected = (account.weight / totalWeight) * metricOf(account.usedPercent, mode);
-      assert.ok(Math.abs(seg.percent - expected) < 1e-9);
-    }
-    assert.equal(meter.nextRecovery?.resetsAt, atHours(22));
-    assert.ok(Math.abs(meter.nextRecovery!.gainPercent - (5 / totalWeight) * 44) < 1e-9);
-    assert.deepEqual(meter.nextRecovery?.accountKeys, ["a1"]);
-  }
+  assert.deepEqual(usedMeter.nextRecovery, remMeter.nextRecovery);
+  assert.equal(usedMeter.nextRecovery?.resetsAt, atHours(22));
+  assert.ok(Math.abs(usedMeter.nextRecovery!.gainPercent - (5 / totalWeight) * 44) < 1e-9);
 });
 
 test("buildNextRecovery skips overdue stale accounts and picks the earliest upcoming reset batch", () => {
@@ -70,7 +58,6 @@ test("buildNextRecovery skips overdue stale accounts and picks the earliest upco
   assert.deepEqual(accounts.map(a => a.key), ["soon-a", "soon-b", "later", "overdue-stale"]);
   const next = buildNextRecovery(accounts, now)!;
   assert.equal(next.resetsAt, atHours(20));
-  assert.deepEqual(next.accountKeys, ["soon-a", "soon-b"]);
   assert.ok(Math.abs(next.gainPercent - 15) < 1e-9);
 });
 
@@ -100,11 +87,10 @@ test("retainLastKnownErrors keeps transient query failures steady in the pool wi
 
   assert.equal(afterAccounts.find(a => a.key === "b")?.stale, true);
   assert.equal(before.percent, after.percent);
-  assert.deepEqual(before.segments!.map(s => s.percent), after.segments!.map(s => s.percent));
   assert.equal(before.nextRecovery?.gainPercent, after.nextRecovery?.gainPercent);
 });
 
-test("partial pools suppress nextRecovery while keeping symmetric per-account segments", () => {
+test("partial pools suppress nextRecovery while keeping complementary used and remaining percentages", () => {
   const accounts = [
     { key: "a1", label: "A1", weight: 1, usedPercent: 40, resetsAt: atHours(24), stale: false },
     { key: "a2", label: "A2", weight: 1, usedPercent: 20, resetsAt: atHours(72), stale: false },
@@ -113,8 +99,6 @@ test("partial pools suppress nextRecovery while keeping symmetric per-account se
     const partial = quotaMeter({ usedPercent: 30, partial: true, accounts }, { mode, precision: 1, now });
     assert.equal(partial.tone, "unknown");
     assert.equal(partial.nextRecovery, null);
-    assert.equal(partial.segments!.length, 2);
-    const sum = partial.segments!.reduce((acc, seg) => acc + seg.percent, 0);
-    assert.ok(Math.abs(sum - partial.percent) < 1e-9);
+    assert.equal(partial.percent, mode === "used" ? 30 : 70);
   }
 });
