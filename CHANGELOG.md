@@ -1,5 +1,7 @@
 # Changelog
 
+- Keep per-batch usage segments inside partially covered quota bars and draw unmeasured capacity as a subtle diagonal hatch instead of a flat solid gray block.
+
 - Collapse failed-account notices and cached history into a compact single-line disclosure below pool meters, keeping quota bars unobstructed while showing structured per-window history on demand.
 
 - Draw small upcoming recoveries cleanly in remaining mode, matching used mode, and check every meter state in both modes.

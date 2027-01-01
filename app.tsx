@@ -140,17 +140,18 @@ function QuotaTrack({ meter, label, forecastLabel = "预计恢复周额度", val
   const previews = segments?.filter(segment => segment.kind === "preview") ?? [];
   const previewStart = previews.length ? segments!.indexOf(previews[0]!) : segments?.length ?? 0;
   const previewPercent = previews.reduce((sum, segment) => sum + segment.percent, 0);
+  const trackContent = segments ? <>{segments.slice(0, previewStart).map(part)}
+    {previews.length > 0 && <span className={segmentClasses.preview} aria-hidden="true" style={{ width: `${previewPercent}%` }}>
+      {previews.map(segment => <span key={segment.key} title={segment.title} style={{ width: `${100 * segment.percent / previewPercent}%` }} />)}
+    </span>}
+    {segments.slice(previewStart + previews.length).map(part)}</> : fill;
   return <>
-    <div className={`limits-meter-track${segments ? " limits-meter-track--recovery" : ""}`} role="progressbar"
+    <div className={`limits-meter-track${coverage === null && segments ? " limits-meter-track--recovery" : ""}`} role="progressbar"
       aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
       aria-valuetext={valueText} aria-description={description} title={title}>
       {coverage !== null
-        ? <><div className="limits-meter-known" style={{ width: `${coverage}%` }}>{fill}</div><span className="limits-meter-unknown" style={{ width: `${100 - coverage}%` }} title="额度未知" /></>
-        : segments ? <>{segments.slice(0, previewStart).map(part)}
-          {previews.length > 0 && <span className={segmentClasses.preview} aria-hidden="true" style={{ width: `${previewPercent}%` }}>
-            {previews.map(segment => <span key={segment.key} title={segment.title} style={{ width: `${100 * segment.percent / previewPercent}%` }} />)}
-          </span>}
-          {segments.slice(previewStart + previews.length).map(part)}</> : fill}
+        ? <><div className={`limits-meter-known${segments ? " limits-meter-track--recovery" : ""}`} style={{ width: `${coverage}%` }}>{trackContent}</div><span className="limits-meter-unknown" style={{ width: `${100 - coverage}%` }} title="额度未知" /></>
+        : trackContent}
     </div>
     {forecast && <RecoveryBrace forecast={forecast} label={forecastLabel} />}
   </>;
@@ -430,7 +431,7 @@ function PoolGroupUsage({ providerId, fableWeekly, accounts, providerUsage, upda
         coverage: unassigned || unknownWeightFailure ? null : poolCoverage(coverageAccounts, window.id),
         pooled: true, multiAccount: totalCount > 1,
         nextReset: weekly ? buildNextWeeklyReset(accounts, window.id, now, updatedAt) : undefined,
-        recovery: partial ? null : buildPoolRecovery(accounts, window.id, now, updatedAt),
+        recovery: buildPoolRecovery(accounts, window.id, now, updatedAt),
         pace: weekly ? (partial ? partialPoolPace(failedAccounts) : buildWeeklyPace(accounts, window.id, now, updatedAt)) : null,
       };
     });

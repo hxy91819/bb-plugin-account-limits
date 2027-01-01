@@ -295,9 +295,9 @@ export const panelStyles = `
 }
 .limits-panel .limits-forecast span { display: block; margin-left: clamp(0px, var(--brace-center) - 6em, 100% - 12em); width: min(12em, 100%); line-height: 1.6; }
 .limits-panel .limits-forecast strong { color: var(--foreground); font-weight: 600; }
-.limits-panel .limits-meter-track:has(.limits-meter-unknown) { display:flex; }
-.limits-panel .limits-meter-known { height:100%; flex-shrink:0; }
-.limits-panel .limits-meter-unknown { height:100%; background:var(--muted-foreground); opacity:.45; border-left:2px solid var(--background); }
+.limits-panel .limits-meter-track:has(.limits-meter-unknown) { display: flex; }
+.limits-panel .limits-meter-known { height: 100%; flex-shrink: 0; }
+.limits-panel .limits-meter-unknown { height: 100%; flex-shrink: 0; background-color: color-mix(in oklab, var(--card) 72%, var(--limits-track)); background-image: repeating-linear-gradient(135deg, color-mix(in oklab, var(--foreground) 20%, transparent) 0 2px, transparent 2px 5px); box-shadow: inset 1px 0 color-mix(in oklab, var(--foreground) 20%, transparent); }
 .limits-panel .limits-unknown-accounts { margin-top: 10px; border: 1px solid var(--limits-line); border-radius: 8px; background: var(--limits-soft); color: var(--muted-foreground); font-size: 11px; }
 .limits-panel .limits-unknown-summary { display: flex; align-items: center; gap: 6px; padding: 6px 9px; cursor: pointer; list-style: none; user-select: none; }
 .limits-panel .limits-unknown-summary::-webkit-details-marker { display: none; }

@@ -58,7 +58,7 @@ export function quotaMeter(observation: Observation & { coverage?: number | null
   { mode, precision, now, showForecast }: { mode: DisplayMode; precision: 0 | 1; now: number; showForecast: boolean }) {
   const value = quotaValue(observation, mode, precision);
   const coverage = observation.partial ? observation.coverage ?? null : null;
-  const recovery = observation.partial ? null : observation.recovery;
+  const recovery = observation.partial && mode !== "used" ? null : observation.recovery;
   if (!recovery || observation.usedPercent <= 0) {
     return { ...value, coverage, segments: null, forecast: null };
   }
@@ -66,7 +66,7 @@ export function quotaMeter(observation: Observation & { coverage?: number | null
   const { steps, overduePercent, unknownPercent } = recovery;
   const upcoming = steps.filter(step => Date.parse(step.resetsAt) <= now + 86_400_000);
   const grouped = upcoming.length > 1 && !overduePercent && !unknownPercent;
-  const forecastCount = showForecast ? (grouped ? upcoming.length : 1) : 0;
+  const forecastCount = showForecast && !observation.partial ? (grouped ? upcoming.length : 1) : 0;
   const used = mode === "used";
   const future = steps.map((step, index): Segment => ({
     key: step.resetsAt, percent: step.gainPercent,

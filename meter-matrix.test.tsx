@@ -31,11 +31,13 @@ const cases: Case[] = [
   { name: "unknown reset", accounts: [[30, 120], [20, null]], used: 25, gain: 15 },
   { name: "unused", accounts: [[0, 120], [0, 144]], used: 0, gain: null },
   { name: "partial coverage", accounts: [[30, 120], [null, null]], used: 30, gain: null },
+  { name: "reported: partial multi-account", accounts: [[44, 22], [18, 60], [35, 96], [28, 120], [32, 144], [null, null]], used: 31.4, gain: null },
 ];
 /** Used mode runs from unknown resets, through the latest batch, to the next one. Derived from the inputs, not the DOM. */
 function usedBatches({ accounts }: Case) {
+  const known = accounts.filter(([used]) => used !== null);
   const batches = new Map<number, number>();
-  for (const [used, hours] of accounts) if (used) batches.set(hours ?? Infinity, (batches.get(hours ?? Infinity) ?? 0) + used / accounts.length);
+  for (const [used, hours] of known) if (used) batches.set(hours ?? Infinity, (batches.get(hours ?? Infinity) ?? 0) + used / known.length);
   let end = 0;
   return [...batches].sort(([a], [b]) => b - a).map(([hours, percent]) => ({ unknown: hours === Infinity, start: end, end: end += percent }));
 }
@@ -83,7 +85,11 @@ test("used and remaining meters both draw every quota state cleanly", { skip: !p
     const png = await screenshot();
     if (process.env.METER_SHEET) await writeFile(process.env.METER_SHEET, Buffer.from(png, "base64"));
     const problems = await evaluate(`(async () => {
-      const cases = ${JSON.stringify(cases.map(item => ({ ...item, batches: usedBatches(item) })))}, scale = ${scale}, problems = [];
+      const cases = ${JSON.stringify(cases.map(item => ({
+        ...item,
+        partial: item.accounts.some(([used]) => used === null),
+        batches: usedBatches(item),
+      })))}, scale = ${scale}, problems = [];
       const img = new Image();
       img.src = "data:image/png;base64,${png}";
       await img.decode();
@@ -94,7 +100,7 @@ test("used and remaining meters both draw every quota state cleanly", { skip: !p
       const distance = (a, b) => Math.max(...[0, 1, 2].map(i => Math.abs(a[i] - b[i])));
       const texts = {};
       for (const cell of document.querySelectorAll(".cell")) {
-        const { used, gain, name, batches } = cases[cell.dataset.case], mode = cell.dataset.mode, remaining = mode === "剩余";
+        const { used, gain, name, batches, partial } = cases[cell.dataset.case], mode = cell.dataset.mode, remaining = mode === "剩余";
         const report = message => problems.push([name, mode, cell.dataset.width + "px", message].join(" | "));
         const bar = cell.querySelector('[role="progressbar"]'), rect = bar.getBoundingClientRect();
         if (rect.bottom * scale > img.height) { report("outside the screenshot"); continue; }
@@ -107,15 +113,39 @@ test("used and remaining meters both draw every quota state cleanly", { skip: !p
         if (Math.abs(Number(bar.getAttribute("aria-valuenow")) - value) > .05) report("wrong value " + bar.getAttribute("aria-valuenow"));
         const forecast = cell.querySelector('[role="group"]');
         if (Boolean(forecast) !== (gain !== null)) { report("unexpected forecast state"); continue; }
+        const lines = [.3, .5, .7].map(y => Math.floor((rect.top + rect.height * y) * scale));
+        const pixel = (at, y) => ctx.getImageData(Math.floor(at), y, 1, 1).data;
+        if (partial) {
+          const knownEl = bar.querySelector(".limits-meter-known"), unknownEl = bar.querySelector(".limits-meter-unknown");
+          if (!knownEl || !unknownEl) { report("missing partial track regions"); continue; }
+          const kRect = knownEl.getBoundingClientRect(), uRect = unknownEl.getBoundingClientRect();
+          if (!remaining && batches.length > 1) {
+            const segs = knownEl.querySelectorAll(".limits-recovery-segment");
+            if (segs.length !== batches.length) report("partial used bar lost per-batch segments (" + segs.length + "/" + batches.length + ")");
+            const kx = percent => (kRect.left + kRect.width * percent / 100) * scale;
+            let previous = null;
+            for (const [index, batch] of batches.entries()) {
+              const wide = (batch.end - batch.start) * kRect.width / 100 >= 6;
+              const middle = pixel(kx((batch.start + batch.end) / 2), lines[1]);
+              if (previous && distance(previous, middle) < 8) report("partial batch " + (index + 1) + " looks like the batch before it");
+              if (wide && index < batches.length - 1 && lines.some(y => distance(pixel(kx(batch.end) - scale / 2, y), middle) < 12)) report("partial batch " + (index + 1) + " has no divider");
+              previous = middle;
+            }
+          }
+          const uxs = [];
+          for (let i = Math.ceil((uRect.left + 2) * scale); i < Math.floor((uRect.right - 2) * scale); i++) uxs.push(i);
+          const uCols = uxs.map(i => pixel(i, lines[1]));
+          const uSpread = uCols.length ? Math.max(...uCols.map(c => distance(c, uCols[0]))) : 0;
+          if (uRect.width >= 14 && uSpread < 10) report("unknown capacity region is flat solid instead of hatched");
+          continue;
+        }
         if (gain === null) continue;
         const text = forecast.innerText.trim(), key = cell.dataset.case + cell.dataset.width;
         if (texts[key] !== undefined && texts[key] !== text) report("forecast text differs between modes");
         texts[key] = text;
 
         // Rows away from the antialiased top and bottom edge must agree about every boundary.
-        const lines = [.3, .5, .7].map(y => Math.floor((rect.top + rect.height * y) * scale));
         const x = percent => (rect.left + rect.width * percent / 100) * scale;
-        const pixel = (at, y) => ctx.getImageData(Math.floor(at), y, 1, 1).data;
         const span = (from, to) => { const xs = []; for (let i = Math.ceil(x(from)) + 1; i < Math.floor(x(to)) - 1; i++) xs.push(i); return xs; };
         const start = remaining ? 100 - used : used - gain, end = start + gain;
         // Remaining mode leaves later batches empty; used mode is empty after the used amount.

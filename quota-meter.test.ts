@@ -45,7 +45,12 @@ test("the same forecast follows the actual recovery intervals in both directions
       assert.equal(partial.tone, "unknown");
       assert.equal(partial.coverage, 60);
       assert.equal(partial.forecast, null);
-      assert.equal(partial.segments, null);
+      if (mode === "used") {
+        assert.ok(partial.segments && partial.segments.length > 0);
+        assert.equal(partial.segments.reduce((sum, s) => sum + s.percent, 0), partial.percent);
+      } else {
+        assert.equal(partial.segments, null);
+      }
     }
   }
 });
