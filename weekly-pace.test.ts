@@ -92,3 +92,29 @@ test("时钟越过重置时间只等待刷新，不能推断新周期已经恢�
   assert.equal(result.level, "unknown");
   assert.match(result.reason, /待刷新/u);
 });
+
+test("多账号池中单个沿用旧缓存的异常账号不阻断整池节奏与临期优先提示", () => {
+  const staleFuture: QuotaAccount = { ...account("cached-future", 89, 110, 5), updatedAt: at(-38), staleError: "HTTP 401" };
+  const staleOverdue: QuotaAccount = { ...account("cached-overdue", 89, -4, 5), updatedAt: at(-38), staleError: "HTTP 401" };
+  const staleExpiring: QuotaAccount = { ...account("cached-expiring", 80, 12, 5), updatedAt: at(-24), staleError: "HTTP 401" };
+  const freshExpiring = account("fresh-soon", 55, 20, 10);
+  const freshSteady = account("fresh-later", 60, 100, 10);
+
+  // 单个过时缓存账号不吞掉新鲜账号的临期优先建议。
+  const withFuture = buildWeeklyPace([freshExpiring, freshSteady, staleFuture], "7d", now);
+  assert.notEqual(withFuture.level, "unknown");
+  assert.deepEqual(withFuture.expiringAccounts, ["fresh-soon"]);
+
+  // 已过重置时间的缓存账号在整池计算中被跳过，仍保留新鲜账号的临期优先建议。
+  const withOverdue = buildWeeklyPace([freshExpiring, freshSteady, staleOverdue], "7d", now);
+  assert.notEqual(withOverdue.level, "unknown");
+  assert.deepEqual(withOverdue.expiringAccounts, ["fresh-soon"]);
+
+  // 陈旧缓存账号自身不触发临期优先建议。
+  const withStaleExpiring = buildWeeklyPace([freshSteady, staleExpiring], "7d", now);
+  assert.deepEqual(withStaleExpiring.expiringAccounts, []);
+
+  // 单账号或全池都是缓存账号时仍保持暂不判断。
+  assert.equal(buildWeeklyPace([staleFuture], "7d", now).level, "unknown");
+  assert.equal(buildWeeklyPace([staleFuture, staleOverdue], "7d", now).level, "unknown");
+});

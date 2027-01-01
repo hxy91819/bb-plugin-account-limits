@@ -38,28 +38,48 @@ export function buildWeeklyPace(
   accounts: readonly QuotaAccount[], windowId: string, now: number,
   fallbackUpdatedAt: string | null = null,
 ): WeeklyPace {
-  const entries: { label: string; weight: number; remaining: number; expected: number; hours: number; blocked: boolean }[] = [];
+  const multi = accounts.length > 1;
+  const entries: { label: string; weight: number; remaining: number; expected: number; hours: number; blocked: boolean; stale: boolean }[] = [];
   for (const account of accounts) {
+    const stale = Boolean(account.staleError);
     if (account.usage.status !== "ok") return unknown("部分账号额度查询失败，无法判断整池使用节奏。");
     const window = account.usage.windows.find(window => (window.id ?? normalizeCliproxyWindow(window.label).id) === windowId);
-    if (!window) return unknown("部分账号未报告该周窗口，无法判断整池使用节奏。");
+    if (!window) {
+      if (multi && stale) continue;
+      return unknown("部分账号未报告该周窗口，无法判断整池使用节奏。");
+    }
     if (!isWeeklyBudget(window.label)) return unknown("该窗口不是完整周额度，无法据此判断周使用节奏。");
     const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
-    if (!Number.isFinite(resetsAt)) return unknown("周额度的重置时间未知。");
-    if (resetsAt <= now) return unknown("已到重置时间，待刷新确认周余量。");
-    if (resetsAt - now > WEEK) return unknown("重置时间超过一周，无法按七天周期判断。");
+    if (!Number.isFinite(resetsAt)) {
+      if (multi && stale) continue;
+      return unknown("周额度的重置时间未知。");
+    }
+    if (resetsAt <= now) {
+      if (multi && stale) continue;
+      return unknown("已到重置时间，待刷新确认周余量。");
+    }
+    if (resetsAt - now > WEEK) {
+      if (multi && stale) continue;
+      return unknown("重置时间超过一周，无法按七天周期判断。");
+    }
     const updatedAt = account.updatedAt === undefined ? fallbackUpdatedAt : account.updatedAt;
     const observed = updatedAt ? Date.parse(updatedAt) : NaN;
-    if (!Number.isFinite(observed)) return unknown("测量时间未知，刷新后再判断周使用节奏。");
-    if (now - observed > HOUR || observed - now > 5 * 60_000) return unknown("额度测量已过时或时间异常，刷新后再判断。");
+    if (!Number.isFinite(observed)) {
+      if (multi && stale) continue;
+      return unknown("测量时间未知，刷新后再判断周使用节奏。");
+    }
+    if ((!multi || !stale) && (now - observed > HOUR || observed - now > 5 * 60_000)) {
+      return unknown("额度测量已过时或时间异常，刷新后再判断。");
+    }
     const shortId = normalizeCliproxyWindow(window.label).id.replace(/7d$/u, "5h");
     const shortWindow = account.usage.windows.find(candidate => normalizeCliproxyWindow(candidate.label).id === shortId);
     entries.push({ label: account.label, weight: Number.isFinite(account.weight) && account.weight > 0 ? account.weight : 1,
       remaining: Math.max(0, Math.min(100, 100 - window.usedPercent)),
       expected: 100 * (resetsAt - now) / WEEK, hours: (resetsAt - now) / HOUR,
-      blocked: shortWindow !== undefined && shortWindow.usedPercent >= 100 });
+      blocked: shortWindow !== undefined && shortWindow.usedPercent >= 100, stale });
   }
   if (entries.length === 0) return unknown("没有可判断的周额度。");
+  if (entries.every(entry => entry.stale)) return unknown("所有账号均为缓存额度，刷新后再判断周使用节奏。");
   const totalWeight = entries.reduce((sum, entry) => sum + entry.weight, 0);
   const mean = (read: (entry: typeof entries[number]) => number) => entries.reduce((sum, entry) => sum + entry.weight * read(entry), 0) / totalWeight;
   const remainingPercent = mean(entry => entry.remaining);
@@ -67,7 +87,7 @@ export function buildWeeklyPace(
   // 最后六小时不放大为无限倍率；百分点差另设门槛，避免少量余量也被判定为宽裕。
   const ratio = remainingPercent / Math.max(expectedPercent, 100 * 6 * HOUR / WEEK);
   const surplus = remainingPercent - expectedPercent;
-  const expiring = entries.filter(entry => !entry.blocked && entry.hours <= 24 && entry.remaining >= 20
+  const expiring = entries.filter(entry => !entry.stale && !entry.blocked && entry.hours <= 24 && entry.remaining >= 20
     && entry.remaining - entry.expected >= 15
     && entry.remaining / Math.max(entry.expected, 100 * 6 * HOUR / WEEK) >= 1.5);
   const common = { remainingPercent, expectedPercent, expiringAccounts: expiring.map(entry => entry.label),

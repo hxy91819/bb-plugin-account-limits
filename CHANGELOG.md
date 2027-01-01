@@ -1,5 +1,7 @@
 # Changelog
 
+- Prevent individual stale cached accounts (`staleError`) from vetoing whole-pool weekly pace and expiring-quota recommendations in multi-account pools while keeping single-account stale views conservative.
+
 - Simplify quota bars to a single clean solid bar matching the headline percentage across used and remaining modes, highlight the next recovery time and gain in a dedicated row below the bar, and keep transient query failures with cached `lastKnown` data in the pool (marked with `*`) so flaky reads do not jump pool totals.
 
 - Collapse failed-account notices and cached history into a compact single-line disclosure below pool meters, keeping quota bars unobstructed while showing structured per-window history on demand.
