@@ -283,6 +283,7 @@ export const panelStyles = `
 @media (pointer: coarse) {
   .limits-compact .limits-compact-action, .limits-compact .limits-compact-settings > summary { width: 36px; height: 36px; }
   .limits-compact .limits-segment { min-width: 36px; min-height: 36px; }
+  .limits-compact .limits-unknown-summary { min-height: 32px; }
 }
 .limits-panel .limits-fable { margin-top: 12px; }
 .limits-panel .limits-forecast { margin: 3px 0; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -297,9 +298,30 @@ export const panelStyles = `
 .limits-panel .limits-meter-track:has(.limits-meter-unknown) { display:flex; }
 .limits-panel .limits-meter-known { height:100%; flex-shrink:0; }
 .limits-panel .limits-meter-unknown { height:100%; background:var(--muted-foreground); opacity:.45; border-left:2px solid var(--background); }
-.limits-panel .limits-unknown-accounts { color:var(--muted-foreground); font-size:12px; margin:8px 0; }
-.limits-panel .limits-unknown-accounts p { overflow-wrap:anywhere; }
-.limits-panel .limits-unknown-accounts p > span { display:block; }
+.limits-panel .limits-unknown-accounts { margin-top: 10px; border: 1px solid var(--limits-line); border-radius: 8px; background: var(--limits-soft); color: var(--muted-foreground); font-size: 11px; }
+.limits-panel .limits-unknown-summary { display: flex; align-items: center; gap: 6px; padding: 6px 9px; cursor: pointer; list-style: none; user-select: none; }
+.limits-panel .limits-unknown-summary::-webkit-details-marker { display: none; }
+.limits-panel .limits-unknown-summary:hover { color: var(--foreground); }
+.limits-panel .limits-unknown-summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 7px; }
+.limits-panel .limits-unknown-chevron { flex: none; font-size: 14px; line-height: 1; transform: rotate(0deg); transition: transform .15s; }
+.limits-panel .limits-unknown-accounts[open] > .limits-unknown-summary .limits-unknown-chevron { transform: rotate(90deg); }
+.limits-panel .limits-unknown-summary-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.limits-panel .limits-unknown-hint { margin-left: auto; flex: none; font-size: 10px; opacity: .8; white-space: nowrap; }
+.limits-panel .limits-unknown-list { display: grid; gap: 8px; padding: 8px 9px; border-top: 1px solid var(--limits-line); }
+.limits-panel .limits-unknown-item { display: grid; gap: 3px; min-width: 0; }
+.limits-panel .limits-unknown-item + .limits-unknown-item { padding-top: 8px; border-top: 1px solid var(--limits-line); }
+.limits-panel .limits-unknown-item-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.limits-panel .limits-unknown-account { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font-weight: 500; }
+.limits-panel .limits-unknown-status { flex: none; font-size: 10px; color: var(--muted-foreground); white-space: nowrap; }
+.limits-panel .limits-unknown-meta { font-size: 10px; line-height: 1.45; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.limits-panel .limits-unknown-windows { display: grid; gap: 2px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.limits-panel .limits-unknown-window { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 10px; line-height: 1.5; }
+.limits-panel .limits-unknown-window-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--foreground); opacity: .85; white-space: nowrap; }
+.limits-panel .limits-unknown-window-value { flex: none; text-align: right; color: var(--muted-foreground); white-space: nowrap; }
+.limits-panel .limits-unknown-overdue { color: var(--warning-text); }
+.limits-compact .limits-unknown-accounts { margin-top: 8px; border-radius: 6px; font-size: 10px; }
+.limits-compact .limits-unknown-summary { padding: 5px 8px; }
+.limits-compact .limits-unknown-list { padding: 7px 8px; gap: 7px; }
 .limits-panel .limits-pools + .limits-account-details { margin-top:20px; padding-top:16px; border-top:1px solid var(--limits-line); }
 .limits-panel .limits-account-details > h3 { font-size:12px; font-weight:550; color:var(--muted-foreground); margin-bottom:12px; }
 `;

@@ -1665,7 +1665,12 @@ test("partial Claude pool keeps failed capacity, marks unknown data and never ad
   assert.equal(meter.closest("li")?.getAttribute("data-tone"), "unknown");
   const width = full.container.querySelector<HTMLElement>(".limits-meter-known")!.style.width;
   assert.ok(Math.abs(parseFloat(width) - 100 / 3) < 0.01, "failed Ultra retains twice Max 5x weekly capacity");
-  assert.match(full.container.textContent!, /上次周剩余 90%（非当前额度）/u);
+  const details = full.container.querySelector<HTMLDetailsElement>("details.limits-unknown-accounts")!;
+  assert.equal(details.open, false);
+  assert.ok(meter.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING, "failed-account disclosure appears below the pool meter");
+  assert.match(details.querySelector("summary")!.textContent!, /1 个账号查询失败.*上次额度/u);
+  assert.match(details.textContent!, /非当前额度/u);
+  assert.match(details.textContent!, /7d.*周剩余 90%/u);
   assert.equal(full.container.querySelectorAll(".limits-pool").length, 1);
   const footer = app.experimentalSidebarFooterItems[0]!;
   if (footer.kind !== "disclosure") throw new Error("Missing footer");
@@ -1675,8 +1680,9 @@ test("partial Claude pool keeps failed capacity, marks unknown data and never ad
   assert.equal(card.querySelector(".limits-compact-service-value")?.textContent, "5%* · 1/2");
   historical.usage.windows[0]!.resetsAt = new Date(now - 3600_000).toISOString();
   await act(async () => { full.getByRole("button", { name: "刷新全部" }).click(); });
-  assert.match(full.container.textContent!, /已过重置时间，额度待更新/u);
-  assert.match(full.container.textContent!, /上次周剩余 90%（非当前额度）/u);
+  assert.match(details.textContent!, /已过重置，待更新/u);
+  assert.equal(details.querySelector(".limits-unknown-overdue")?.getAttribute("title"), "已过重置时间，额度待更新");
+  assert.match(details.textContent!, /7d.*周剩余 90%/u);
 });
 
 test("pool summary is the default and account details expand below it across both panels without quota requests", async t => {
@@ -1754,11 +1760,11 @@ test("historical model-family quota stays labeled and missing healthy windows st
   const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc: { readAccountLimits: () => snapshot } });
   t.after(() => { slot.lifecycle.unmount(); dom.window.localStorage.clear(); });
   await slot.findByText("Gemini");
-  const history = slot.container.querySelector(".limits-unknown-accounts")!;
-  assert.equal(history.closest("details.limits-unknown-accounts"), null);
-  assert.match(history.textContent!, /Gem 7d：上次周剩余 80%/u);
-  assert.match(history.textContent!, /C\/G 7d：上次周剩余 20%/u);
-  assert.match(history.textContent!, /Gem 5h：上次剩余 75%/u);
+  const history = slot.container.querySelector<HTMLDetailsElement>("details.limits-unknown-accounts")!;
+  assert.equal(history.open, false);
+  assert.match(history.textContent!, /Gem 7d.*周剩余 80%/u);
+  assert.match(history.textContent!, /C\/G 7d.*周剩余 20%/u);
+  assert.match(history.textContent!, /Gem 5h.*剩余 75%/u);
   const pool = slot.container.querySelector(".limits-pool")!;
   assert.match(pool.textContent!, /1 查询失败 · 1 未返回/u);
 });
@@ -1935,13 +1941,18 @@ test("an unidentified failed Claude account does not split a second pool or comp
   assert.equal(full.container.querySelectorAll(".limits-pool").length, 1);
   assert.equal(within(full.container).queryByText("套餐未识别"), null);
   assert.match(full.container.textContent!, /覆盖 3\/4/u);
-  assert.match(full.container.textContent!, /failed@example\.test：查询失败/u);
+  const fullUnknown = full.container.querySelector<HTMLDetailsElement>("details.limits-unknown-accounts")!;
+  assert.equal(fullUnknown.open, false);
+  assert.match(fullUnknown.querySelector("summary")!.textContent!, /1 个账号查询失败/u);
+  assert.match(fullUnknown.textContent!, /failed@example\.test.*查询失败/u);
 
   const cards = compact.container.querySelectorAll(".limits-compact-service");
   assert.equal(cards.length, 1);
   assert.equal(within(compact.container).queryByRole("button", { name: /未标套餐|套餐未识别/u }), null);
   assert.match(cards[0]!.textContent!, /\* · 3\/4/u);
-  assert.match(compact.container.textContent!, /failed@example\.test：查询失败/u);
+  const compactUnknown = compact.container.querySelector<HTMLDetailsElement>("details.limits-unknown-accounts")!;
+  assert.equal(compactUnknown.open, false);
+  assert.match(compactUnknown.textContent!, /failed@example\.test.*查询失败/u);
   await act(async () => { setAccountDetails(within(compact.container), true); });
   assert.equal(compact.container.querySelectorAll(".limits-compact-account").length, 4);
 });
@@ -2351,5 +2362,81 @@ test("小窗双指标 Antigravity 卡片在常见侧栏宽度下保持单行横�
       return { width: Number(frame.width), cardWidth: Math.round(card.getBoundingClientRect().width), sameRow: Math.abs(metrics[0].top - metrics[1].top) <= 1 };
     })`) as Array<{ width: number; cardWidth: number; sameRow: boolean }>;
     for (const row of rows) assert.equal(row.sameRow, true, JSON.stringify(row));
+  });
+});
+
+test("精简小窗将失败账号的历史提示折叠在主进度条下方，默认单行且展开后逐窗紧凑排版", { skip: !process.env.CHROME_BIN, timeout: 30_000 }, async t => {
+  installTestPluginRuntime();
+  dom.window.localStorage.clear();
+  const app = await loadPluginApp(() => import("./app.js"));
+  const footer = app.experimentalSidebarFooterItems[0]!;
+  if (footer.kind !== "disclosure") throw new Error("Missing compact panel");
+  const now = Date.now();
+  const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  const okAccount = (key: string, used: number) => ({
+    key, label: key, weight: 1,
+    usage: { status: "ok" as const, planLabel: "Max 5x", windows: [{ label: "Weekly limit", usedPercent: used, resetsAt: at(72) }] },
+  });
+  const snapshot: AccountLimitsPanelSnapshot = { machines: [{ id: "proxy", source: "cliproxy", displayName: "Proxy", status: "connected", error: null, providers: [{
+    id: "cliproxy-claude", displayName: "Claude", updatedAt: new Date(now).toISOString(),
+    usage: { status: "ok", planLabel: "5/6 accounts", windows: [] },
+    accounts: [
+      okAccount("ok-1@example.test", 30), okAccount("ok-2@example.test", 30), okAccount("ok-3@example.test", 30),
+      okAccount("ok-4@example.test", 31), okAccount("ok-5@example.test", 30.5),
+      {
+        key: "failed-account", label: "demo.failed@example.test", weight: 1,
+        usage: { status: "error", message: "Cliproxy could not read Claude quota (401)." },
+        lastKnown: {
+          updatedAt: at(-24),
+          usage: {
+            status: "ok", planLabel: "Max 5x",
+            windows: [
+              { label: "5-hour limit", usedPercent: 31, resetsAt: at(-12) },
+              { label: "Weekly limit", usedPercent: 11, resetsAt: at(48) },
+              { label: "Opus 7d", usedPercent: 2, resetsAt: at(-2) },
+            ],
+          },
+        },
+      },
+    ],
+  }] }] };
+  const compact = renderSlot(footer, { dismiss() {} }, { rpc: { readAccountLimits: () => snapshot } });
+  t.after(() => { compact.lifecycle.unmount(); dom.window.localStorage.clear(); });
+  const root = within(compact.container);
+  await root.findByRole("button", { name: "Claude" });
+  await act(async () => { root.getByRole("button", { name: "小窗：已用" }).click(); });
+  const details = compact.container.querySelector<HTMLDetailsElement>("details.limits-unknown-accounts")!;
+  assert.equal(details.open, false);
+  assert.match(details.textContent!, /5h.*已用 31%.*已过重置，待更新/u);
+  assert.match(details.textContent!, /7d.*周已用 11%/u);
+  assert.match(details.textContent!, /Opus 7d.*已用 2%.*已过重置，待更新/u);
+
+  const html = `<style>body{margin:0;font-family:system-ui,sans-serif}${panelStyles}</style>${compact.container.innerHTML}`;
+  const frames = [280, 360].map(width =>
+    `<iframe width="${width}" height="520" srcdoc="${html.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"></iframe>`,
+  ).join("");
+  await withBrowser(frames, async ({ evaluate }) => {
+    const rows = await evaluate(`[...document.querySelectorAll("iframe")].map(frame => {
+      const doc = frame.contentDocument;
+      const meter = doc.querySelector(".limits-meter");
+      const unknown = doc.querySelector("details.limits-unknown-accounts");
+      const collapsedRect = unknown.getBoundingClientRect();
+      const belowMeter = meter.getBoundingClientRect().bottom <= collapsedRect.top + 1;
+      unknown.open = true;
+      const windowRows = [...unknown.querySelectorAll(".limits-unknown-window")].map(el => ({
+        height: Math.round(el.getBoundingClientRect().height),
+        overflow: el.scrollWidth > el.clientWidth + 1,
+      }));
+      return { width: Number(frame.width), belowMeter, collapsedHeight: Math.round(collapsedRect.height), windowRows };
+    })`) as Array<{ width: number; belowMeter: boolean; collapsedHeight: number; windowRows: Array<{ height: number; overflow: boolean }> }>;
+    for (const row of rows) {
+      assert.equal(row.belowMeter, true, JSON.stringify(row));
+      assert.ok(row.collapsedHeight <= 34, `collapsed disclosure should be one compact row: ${JSON.stringify(row)}`);
+      assert.equal(row.windowRows.length, 3);
+      for (const item of row.windowRows) {
+        assert.ok(item.height <= 22, `window row should stay single-line: ${JSON.stringify(row)}`);
+        assert.equal(item.overflow, false, JSON.stringify(row));
+      }
+    }
   });
 });

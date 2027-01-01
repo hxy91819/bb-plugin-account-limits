@@ -1,5 +1,7 @@
 # Changelog
 
+- Collapse failed-account notices and cached history into a compact single-line disclosure below pool meters, keeping quota bars unobstructed while showing structured per-window history on demand.
+
 - Draw small upcoming recoveries cleanly in remaining mode, matching used mode, and check every meter state in both modes.
 
 - Keep one background colour while scrolling long account lists in the compact sidebar panel.

@@ -388,8 +388,8 @@ function PoolUsage({ provider, now, mode, view, showFailures, unassigned = 0, qu
   const single = accounts.length === 1;
   if (single && view === "accounts") {
     return <>
-      <UnknownAccounts accounts={accounts} now={now} showFailures={false} />
       {provider.fableWeekly && <FableMeter estimate={provider.fableWeekly} now={now} mode={mode} />}
+      <UnknownAccounts accounts={accounts} now={now} mode={mode} showFailures={false} />
     </>;
   }
   return <div className="limits-pools">
@@ -398,8 +398,8 @@ function PoolUsage({ provider, now, mode, view, showFailures, unassigned = 0, qu
       data-stale={group.accounts.some(account => account.staleError) || undefined}
       aria-label={!single && group.label ? `${group.label} 的池额度` : undefined}>
       {!single && <h3 className="limits-pool-label" title={group.note}><PanelIcon name="pool" />{group.label ?? "资源池"}<span className="limits-pool-count">{group.accounts.length} 个账号汇总</span>{group.estimated && <span>含估算</span>}</h3>}
-      <UnknownAccounts accounts={group.accounts} now={now} showFailures={showFailures} />
       <PoolGroupUsage fableWeekly={provider.fableWeekly} providerId={provider.id} accounts={group.accounts} providerUsage={provider.usage} updatedAt={provider.updatedAt} now={now} mode={mode} queryFailures={queryFailures} unassigned={unassigned} />
+      <UnknownAccounts accounts={group.accounts} now={now} mode={mode} showFailures={showFailures} />
     </section>)}
   </div>;
 }
@@ -469,18 +469,77 @@ function Usage({ providerId, usage, now, mode, updatedAt = null }: { providerId:
   return <p className="limits-message limits-message--error">{usage.status === "error" ? usage.message : messages[usage.status]}</p>;
 }
 
-function UnknownAccounts({ accounts, now, showFailures }: { showFailures: boolean; accounts: readonly PanelProvider["accounts"][number][]; now: number }) {
+function accountFailureReason(account: PanelProvider["accounts"][number]): string {
+  if (account.staleError) return "查询失败 · 沿用上次额度";
+  if (account.usage.status === "error") return "查询失败";
+  if (account.usage.status === "expired") return "登录已过期";
+  if (account.usage.status === "unauthenticated") return "尚未登录";
+  return "所需组件未安装";
+}
+
+function unknownAccountsSummary(accounts: readonly PanelProvider["accounts"][number][]): string {
+  const count = accounts.length;
+  if (accounts.every(account => Boolean(account.staleError))) return `${count} 个账号查询失败 · 沿用上次额度`;
+  if (accounts.every(account => !account.staleError && account.usage.status === "error")) return `${count} 个账号查询失败`;
+  if (accounts.every(account => !account.staleError && account.usage.status === "expired")) return `${count} 个账号登录已过期`;
+  if (accounts.every(account => !account.staleError && account.usage.status === "unauthenticated")) return `${count} 个账号尚未登录`;
+  if (accounts.every(account => !account.staleError && account.usage.status === "not_installed")) return `${count} 个账号所需组件未安装`;
+  return `${count} 个账号未获取当前额度`;
+}
+
+function formatShortTimestamp(iso: string, now: number): string {
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return iso;
+  const date = new Date(parsed);
+  const current = new Date(now);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const mdhm = `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return date.getFullYear() === current.getFullYear() ? mdhm : `${date.getFullYear()}/${mdhm}`;
+}
+
+function UnknownAccounts({ accounts, now, mode, showFailures }: { showFailures: boolean; accounts: readonly PanelProvider["accounts"][number][]; now: number; mode: DisplayMode }) {
   const missing = accounts.filter(account => account.staleError || account.usage.status !== "ok" && (showFailures || account.lastKnown));
   if (!missing.length) return null;
-  return <div className="limits-unknown-accounts">
-    {missing.map(account => account.staleError ? <p key={account.key} title={account.staleError}>{account.label}：查询失败 · 沿用 {new Date(account.lastKnown!.updatedAt).toLocaleString()} 的额度，仍计入资源池</p> : <p key={account.key}>{account.label}：{account.usage.status === "error" ? "查询失败" : account.usage.status === "expired" ? "登录已过期" : account.usage.status === "unauthenticated" ? "尚未登录" : "所需组件未安装"}{account.lastKnown
-      ? <> · 上次更新 {new Date(account.lastKnown.updatedAt).toLocaleString()}；{account.lastKnown.usage.windows.map(window =>
-        <span key={window.id ?? normalizeCliproxyWindow(window.label).id}>
-          {normalizeCliproxyWindow(window.label).label}：上次{isWeeklyBudget(window.label) ? "周" : ""}剩余 {formatQuotaPercent(100 - window.usedPercent, 1)}%（非当前额度）
-          {window.resetsAt && Date.parse(window.resetsAt) <= now && " · 已过重置时间，额度待更新"}
-        </span>)}</>
-      : null}</p>)}
-  </div>;
+  const hasHistory = missing.some(account => !account.staleError && Boolean(account.lastKnown?.usage.windows.length));
+  return <details className="limits-unknown-accounts">
+    <summary className="limits-unknown-summary">
+      <span className="limits-unknown-chevron" aria-hidden="true">›</span>
+      <span className="limits-unknown-summary-text">{unknownAccountsSummary(missing)}</span>
+      <span className="limits-unknown-hint">{hasHistory ? "上次额度" : "详情"}</span>
+    </summary>
+    <div className="limits-unknown-list">
+      {missing.map(account => {
+        const updatedFull = account.lastKnown ? new Date(account.lastKnown.updatedAt).toLocaleString() : null;
+        const updatedShort = account.lastKnown ? formatShortTimestamp(account.lastKnown.updatedAt, now) : null;
+        return <div key={account.key} className="limits-unknown-item">
+          <div className="limits-unknown-item-head">
+            <span className="limits-unknown-account" title={account.label}>{account.label}</span>
+            <span className="limits-unknown-status" title={account.staleError || undefined}>{accountFailureReason(account)}</span>
+          </div>
+          {account.staleError && updatedShort && <p className="limits-unknown-meta" title={updatedFull ?? undefined}>沿用 {updatedShort} 的额度，仍计入资源池</p>}
+          {!account.staleError && account.lastKnown && <>
+            <p className="limits-unknown-meta" title={updatedFull ?? undefined}>上次更新 {updatedShort}（非当前额度）</p>
+            {account.lastKnown.usage.windows.length > 0 && <ul className="limits-unknown-windows">
+              {account.lastKnown.usage.windows.map(window => {
+                const normalized = normalizeCliproxyWindow(window.label);
+                const weekly = isWeeklyBudget(window.label);
+                const percent = mode === "used" ? formatQuotaPercent(window.usedPercent, 1) : formatQuotaPercent(100 - window.usedPercent, 1);
+                const metric = mode === "used" ? (weekly ? "周已用" : "已用") : (weekly ? "周剩余" : "剩余");
+                const overdue = Boolean(window.resetsAt && Date.parse(window.resetsAt) <= now);
+                return <li key={window.id ?? normalized.id} className="limits-unknown-window">
+                  <span className="limits-unknown-window-label" title={normalized.label}>{normalized.label}</span>
+                  <span className="limits-unknown-window-value">
+                    {metric} {percent}%
+                    {overdue && <span className="limits-unknown-overdue" title="已过重置时间，额度待更新"> · 已过重置，待更新</span>}
+                  </span>
+                </li>;
+              })}
+            </ul>}
+          </>}
+        </div>;
+      })}
+    </div>
+  </details>;
 }
 
 function AccountUsage({ provider, now, mode, hideFailures = false }: { provider: PanelProvider; now: number; mode: DisplayMode; hideFailures?: boolean }) {
