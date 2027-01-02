@@ -275,7 +275,7 @@ test("Antigravity and AGY rate Gemini and Claude/GPT independently without trust
     listHosts: async () => [hosts[0]!],
     listProviders: async () => [
       { id: "acp-antigravity", displayName: "Antigravity", pluginId: "provider-acp" },
-      { id: "acp-agy", displayName: "AGY", pluginId: "provider-acp" },
+      { id: "acp-agy", displayName: "AGY", pluginId: "bb--provider-antigravity" },
       { id: "acp-agy-legacy", displayName: "Other", pluginId: "provider-acp" },
       { id: "acp-other", displayName: "Other", pluginId: "acp-extensions" },
     ],

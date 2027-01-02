@@ -1,5 +1,7 @@
 # Changelog
 
+- Record fresh collection timestamps for BB's `bb--provider-antigravity` plugin so Antigravity weekly pace recommendations stay active instead of showing unknown measurement time.
+
 - Prevent individual stale cached accounts (`staleError`) from vetoing whole-pool weekly pace and expiring-quota recommendations in multi-account pools while keeping single-account stale views conservative.
 
 - Simplify quota bars to a single clean solid bar matching the headline percentage across used and remaining modes, highlight the next recovery time and gain in a dedicated row below the bar, and keep transient query failures with cached `lastKnown` data in the pool (marked with `*`) so flaky reads do not jump pool totals.
